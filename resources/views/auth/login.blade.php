@@ -1,54 +1,80 @@
 @extends('layouts.app')
 
 @section('content')
-<section class="mx-auto grid min-h-[720px] max-w-7xl border-y border-neutral-200 lg:grid-cols-2">
-    <div class="relative hidden overflow-hidden bg-neutral-950 lg:block">
-        <img src="https://images.unsplash.com/photo-1556745757-8d76bdb6984b?auto=format&fit=crop&w=1200&q=85" alt="Professional service experience" class="h-full w-full object-cover grayscale">
-        <div class="absolute inset-0 bg-black/45"></div>
-        <div class="absolute inset-x-0 bottom-0 p-12 text-white">
-            <a href="{{ route('home') }}" class="mb-10 inline-flex items-center gap-3 text-white">
-                <img src="{{ asset('images/service_hub_logo.png') }}" alt="ServiceHub" class="h-14 w-auto object-contain brightness-0 invert">
-                <span class="text-[1.35rem] font-bold tracking-[0.02em]">ServiceHub</span>
-            </a>
-            <p class="max-w-md text-4xl font-semibold tracking-tight">A refined workspace for every booking.</p>
+<div class="min-h-screen bg-parchment-100 flex items-center justify-center px-4 py-12 sm:px-6 lg:px-8">
+    <div class="w-full max-w-md">
+
+        {{-- Form Card --}}
+        <div class="bg-white border-2 border-ink rounded-2xl shadow-ink-lg p-6 sm:p-8">
+            <div class="text-center mb-8">
+                <h1 class="font-caveat text-3xl font-bold text-ink">Welcome back</h1>
+                <p class="mt-2 font-hand text-sm text-ink-muted">Log in to your Digital Cafe Online account</p>
+            </div>
+
+            <form method="POST" action="{{ route('login') }}" class="space-y-5" onsubmit="const b=this.querySelector('button[type=submit]'); if(b){ b.disabled=true; b.textContent='Signing in…'; }">
+                @csrf
+
+                {{-- Email --}}
+                <div>
+                    <x-ink-input
+                        name="email"
+                        label="Email Address"
+                        type="email"
+                        placeholder="you@example.com"
+                        required
+                        autocomplete="email"
+                        :error="$errors->first('email')" />
+                </div>
+
+                {{-- Password --}}
+                <div>
+                    <x-ink-input
+                        name="password"
+                        label="Password"
+                        type="password"
+                        placeholder="Enter your password"
+                        required
+                        autocomplete="current-password"
+                        :error="$errors->first('password')" />
+                </div>
+
+                {{-- Remember & Forgot Password --}}
+                <div class="flex items-center justify-between">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" name="remember" class="w-4 h-4 border-2 border-ink rounded text-forest focus:ring-2 focus:ring-forest">
+                        <span class="font-hand text-sm text-ink">Remember me</span>
+                    </label>
+                    <a href="{{ route('password.request') }}" class="font-hand text-sm text-terracotta hover:underline">Forgot password?</a>
+                </div>
+
+                {{-- Submit --}}
+                <button type="submit" class="w-full bg-terracotta hover:bg-terracotta-dark text-white font-hand text-base font-bold py-3.5 rounded-xl border-2 border-ink shadow-ink wobbly-btn transition-colors">
+                    Log in
+                </button>
+            </form>
+
+            {{-- Footer Links --}}
+            <div class="mt-8 space-y-3 text-center">
+                <p class="font-hand text-sm text-ink-muted">
+                    Don't have an account?
+                    <a href="{{ route('register') }}" class="text-terracotta hover:underline font-bold ml-1">Create one</a>
+                </p>
+                <p class="font-hand text-sm text-ink-muted">
+                    Are you a provider?
+                    <a href="{{ route('provider.login') }}" class="text-terracotta hover:underline font-bold ml-1">Provider login</a>
+                </p>
+            </div>
+        </div>
+
+        {{-- Trust Badges --}}
+        <div class="mt-8 text-center">
+            <p class="text-xs font-hand text-ink-muted uppercase tracking-wider mb-3">Trusted by citizens across India</p>
+            <div class="flex items-center justify-center gap-4 text-ink-muted/50">
+                <span class="text-sm">🔒 100% Secure</span>
+                <span class="text-sm">⚡ Fast Processing</span>
+                <span class="text-sm">📱 WhatsApp Updates</span>
+            </div>
         </div>
     </div>
-    <div class="flex items-center justify-center px-4 py-16 sm:px-8">
-        <form method="POST" action="{{ route('login') }}" class="w-full max-w-md">
-            @csrf
-            <a href="{{ route('home') }}" class="mb-10 inline-flex items-center gap-3 text-neutral-950 lg:hidden">
-                <img src="{{ asset('images/service_hub_logo.png') }}" alt="ServiceHub" class="h-14 w-auto object-contain">
-                <span class="text-[1.35rem] font-bold tracking-[0.02em]">ServiceHub</span>
-            </a>
-            <p class="text-sm font-semibold uppercase tracking-[0.24em] text-neutral-500">Welcome back</p>
-            <h1 class="mt-4 text-5xl font-semibold tracking-tight text-neutral-950">Log in.</h1>
-            <p class="mt-4 leading-7 text-neutral-600">Access your ServiceHub workspace with your admin or user account.</p>
-
-            <div class="mt-10 space-y-5">
-                <div>
-                    <label for="email" class="block text-sm font-semibold text-neutral-700">Email</label>
-                    <input id="email" name="email" type="email" value="{{ old('email') }}" required autofocus class="mt-2 min-h-12 w-full border-neutral-300 px-4 focus:border-neutral-950 focus:ring-neutral-950">
-                    @error('email')<p class="mt-2 text-sm font-medium text-red-600">{{ $message }}</p>@enderror
-                </div>
-                <div>
-                    <label for="password" class="block text-sm font-semibold text-neutral-700">Password</label>
-                    <input id="password" name="password" type="password" required class="mt-2 min-h-12 w-full border-neutral-300 px-4 focus:border-neutral-950 focus:ring-neutral-950">
-                    @error('password')<p class="mt-2 text-sm font-medium text-red-600">{{ $message }}</p>@enderror
-                </div>
-                <label class="flex items-center gap-2 text-sm font-medium text-neutral-700">
-                    <input name="remember" type="checkbox" class="border-neutral-300 text-neutral-950 focus:ring-neutral-950">
-                    Remember me
-                </label>
-            </div>
-
-            <div class="mt-8 flex flex-wrap items-center justify-between gap-4">
-                <div class="flex flex-wrap gap-4">
-                    <a href="{{ route('register') }}" class="text-sm font-semibold text-neutral-600 hover:text-neutral-950">Create account</a>
-                    <a href="{{ route('provider.login') }}" class="text-sm font-semibold text-neutral-600 hover:text-neutral-950">Provider login</a>
-                </div>
-                <button class="border border-neutral-950 bg-neutral-950 px-6 py-3 text-sm font-semibold text-white transition hover:bg-white hover:text-neutral-950">Log in</button>
-            </div>
-        </form>
-    </div>
-</section>
+</div>
 @endsection

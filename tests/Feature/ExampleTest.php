@@ -70,10 +70,12 @@ class ExampleTest extends TestCase
         Storage::fake('public');
 
         $customer = User::factory()->create(['role' => 'user']);
-        $service = Service::create([
+        $service = Service::factory()->create([
             'name' => 'Receipt Test Service',
             'description' => 'A test service description.',
             'price' => 100,
+            'cafe_service_charge' => 100,
+            'cafe_charge_approved_at' => now(),
             'duration' => 60,
         ]);
 
@@ -338,11 +340,13 @@ class ExampleTest extends TestCase
             'status' => 'available',
             'password' => Hash::make('password'),
         ]);
-        $service = Service::create([
+        $service = Service::factory()->create([
             'provider_id' => $provider->id,
             'name' => 'Provider Booking Service',
             'description' => 'A test service description.',
             'price' => 100,
+            'cafe_service_charge' => 100,
+            'cafe_charge_approved_at' => now(),
             'duration' => 60,
         ]);
 
@@ -671,6 +675,7 @@ class ExampleTest extends TestCase
         $service = Service::create([
             'name' => 'Delete Form Service',
             'description' => 'A test service description.',
+            'slug' => 'delete-form-service',
             'price' => 100,
             'duration' => 60,
         ]);
@@ -691,6 +696,7 @@ class ExampleTest extends TestCase
         $service = Service::create([
             'name' => 'Delete Service',
             'description' => 'A test service description.',
+            'slug' => 'delete-service',
             'price' => 100,
             'duration' => 60,
         ]);
@@ -702,7 +708,7 @@ class ExampleTest extends TestCase
         Storage::disk('public')->put($image->image_path, 'fake image');
 
         $this->actingAs($admin)
-            ->post("/admin/services/{$service->id}", ['_method' => 'DELETE'])
+            ->post("/admin/services/{$service->slug}", ['_method' => 'DELETE'])
             ->assertRedirect('/admin/services')
             ->assertSessionHas('success', 'Service deleted successfully.');
 
@@ -719,6 +725,7 @@ class ExampleTest extends TestCase
         $service = Service::create([
             'name' => 'Image Delete Service',
             'description' => 'A test service description.',
+            'slug' => 'image-delete-service',
             'price' => 100,
             'duration' => 60,
         ]);
@@ -730,7 +737,7 @@ class ExampleTest extends TestCase
         Storage::disk('public')->put($image->image_path, 'fake image');
 
         $this->actingAs($admin)
-            ->post("/admin/services/{$service->id}/images/{$image->id}", ['_method' => 'DELETE'])
+            ->post("/admin/services/{$service->slug}/images/{$image->id}", ['_method' => 'DELETE'])
             ->assertRedirect()
             ->assertSessionHas('success', 'Service image deleted.');
 

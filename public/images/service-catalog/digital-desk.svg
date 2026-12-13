@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 675" role="img" aria-labelledby="title">
+  <title id="title">Digital cafe document services illustration</title>
+  <rect width="900" height="675" rx="40" fill="#f5f2ed"/>
+  <circle cx="730" cy="140" r="90" fill="#f3d0b5"/>
+  <rect x="154" y="144" width="510" height="322" rx="28" fill="#fff" stroke="#22344c" stroke-width="14"/>
+  <rect x="195" y="188" width="428" height="230" rx="14" fill="#dce8f1"/>
+  <rect x="256" y="239" width="175" height="135" rx="14" fill="#fff" stroke="#22344c" stroke-width="8"/>
+  <path d="M287 277h112M287 315h112M287 350h75" stroke="#8998a8" stroke-width="10" stroke-linecap="round"/>
+  <path d="M115 500h595l-42 55H160z" fill="#22344c"/>
+  <rect x="660" y="363" width="118" height="136" rx="16" fill="#ed9562" stroke="#22344c" stroke-width="10"/>
+  <path d="M686 398h66M686 430h66M686 462h46" stroke="#fff" stroke-width="9" stroke-linecap="round"/>
+</svg>

@@ -34,8 +34,8 @@
                         <dd class="mt-1 text-sm text-neutral-500">{{ $booking->user->email }}</dd>
                     </div>
                     <div>
-                        <dt class="text-xs font-semibold uppercase tracking-[0.16em] text-neutral-400">Price</dt>
-                        <dd class="mt-1 font-semibold text-neutral-950">RM {{ number_format($booking->service->price, 2) }}</dd>
+                        <dt class="text-xs font-semibold uppercase tracking-[0.16em] text-neutral-400">Service charge</dt>
+                        <dd class="mt-1 font-semibold text-neutral-950">{{ $booking->total_amount !== null ? '₹'.number_format((float) $booking->total_amount, 2) : 'Awaiting confirmation' }}</dd>
                     </div>
                     <div>
                         <dt class="text-xs font-semibold uppercase tracking-[0.16em] text-neutral-400">Duration</dt>

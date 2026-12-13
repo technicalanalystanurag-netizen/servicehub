@@ -15,7 +15,7 @@
             <a href="{{ route('admin.users.bookings', $user) }}" class="w-fit border border-neutral-950 bg-neutral-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white hover:text-neutral-950">View booking history</a>
             <a href="{{ route('admin.users.edit', $user) }}" class="w-fit border border-neutral-300 px-5 py-3 text-sm font-semibold text-neutral-950 transition hover:border-neutral-950">Edit user</a>
             @if(! $user->is(auth()->user()))
-                <form method="POST" action="{{ route('admin.users.destroy', $user) }}" data-confirm-delete data-confirm-title="Delete user?" data-confirm-message="Delete {{ $user->name }}? This will remove the account from ServiceHub.">
+                <form method="POST" action="{{ route('admin.users.destroy', $user) }}" data-confirm-delete data-confirm-title="Delete user?" data-confirm-message="Delete {{ $user->name }}? This will remove the account from Digital Cafe Online.">
                     @csrf
                     @method('DELETE')
                     <button type="submit" class="w-fit border border-red-700 px-5 py-3 text-sm font-semibold text-red-700 transition hover:bg-red-50">Delete user</button>

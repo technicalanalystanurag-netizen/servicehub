@@ -1,0 +1,37 @@
+{
+  "mcp": {
+    "servers": {
+      "rea": {
+        "type": "local",
+        "command": [
+          "C:\\Users\\LENOVO\\AppData\\Local\\npm-cache\\_npx\\ef8b185be06dfeb4\\node_modules\\node\\bin\\node.exe",
+          "C:\\Users\\LENOVO\\AppData\\Roaming\\npm\\node_modules\\rea-agents\\scripts\\rea.mjs",
+          "mcp"
+        ],
+        "timeout": {
+          "startup": 60000,
+          "catalog": 60000,
+          "execution": 600000
+        }
+      },
+      "playwright": {
+        "type": "local",
+        "command": [
+          "npx",
+          "@playwright/mcp@latest"
+        ]
+      },
+      "chrome-devtools": {
+        "type": "local",
+        "command": [
+          "npx",
+          "chrome-devtools-mcp@latest"
+        ]
+      },
+      "firecrawl": {
+        "type": "remote",
+        "url": "https://mcp.firecrawl.dev/v2/mcp"
+      }
+    }
+  }
+}

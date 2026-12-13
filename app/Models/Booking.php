@@ -5,6 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 
 class Booking extends Model
 {
@@ -12,11 +14,23 @@ class Booking extends Model
 
     protected $fillable = [
         'user_id',
+        'customer_name',
+        'whatsapp_number',
+        'customer_email',
         'service_id',
         'provider_id',
+        'claimed_by',
+        'claimed_at',
+        'tracking_code',
+        'receipt_number',
+        'total_amount',
+        'payment_method',
         'booking_date',
         'booking_time',
         'notes',
+        'customer_notes',
+        'operator_notes',
+        'admin_notes',
         'status',
         'receipt_path',
         'payment_status',
@@ -30,17 +44,23 @@ class Booking extends Model
         'proof_reviewed_at',
         'provider_responded_at',
         'completed_at',
+        'whatsapp_notified',
+        'is_test',
     ];
 
     protected function casts(): array
     {
         return [
             'booking_date' => 'date',
+            'total_amount' => 'decimal:2',
             'payment_reviewed_at' => 'datetime',
             'provider_responded_at' => 'datetime',
+            'claimed_at' => 'datetime',
             'proof_submitted_at' => 'datetime',
             'proof_reviewed_at' => 'datetime',
             'completed_at' => 'datetime',
+            'whatsapp_notified' => 'boolean',
+            'is_test' => 'boolean',
         ];
     }
 
@@ -57,6 +77,43 @@ class Booking extends Model
     public function provider(): BelongsTo
     {
         return $this->belongsTo(Provider::class);
+    }
+
+    public function claimedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'claimed_by');
+    }
+
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class);
+    }
+
+    public function documents(): HasMany
+    {
+        return $this->hasMany(BookingDocument::class)->orderBy('document_type');
+    }
+
+    public function replacements(): HasMany
+    {
+        return $this->hasMany(DocumentReplacement::class);
+    }
+
+    public function operatorAssignments(): HasMany
+    {
+        return $this->hasMany(OperatorBooking::class);
+    }
+
+    public function currentOperator(): HasOneThrough
+    {
+        return $this->hasOneThrough(
+            Operator::class,
+            OperatorBooking::class,
+            'booking_id',
+            'id',
+            'id',
+            'operator_id'
+        )->latest('operator_bookings.id');
     }
 
     public function proofImageUrl(): ?string

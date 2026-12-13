@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Provider;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Provider;
+use App\Services\BookingNotificationService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,20 +17,26 @@ class ProviderPortalController extends Controller
 {
     private const WORK_STATUSES = ['approved', 'in_progress', 'completed'];
 
+    public function __construct(protected BookingNotificationService $notificationService) {}
+
     public function dashboard(): View
     {
         $provider = $this->provider();
+        $bookingCounts = $provider->bookings()
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status')
+            ->map(fn ($count) => (int) $count);
 
         return view('provider.dashboard', [
             'provider' => $provider,
-            'totalBookings' => $provider->bookings()->count(),
-            'pendingBookings' => $provider->bookings()->where('status', 'pending')->count(),
-            'activeBookings' => $provider->bookings()->whereIn('status', ['approved', 'in_progress', 'completion_review'])->count(),
-            'completedBookings' => $provider->bookings()->where('status', 'completed')->count(),
+            'totalBookings' => $bookingCounts->sum(),
+            'pendingBookings' => $bookingCounts->get('pending', 0),
+            'activeBookings' => $bookingCounts->only(['approved', 'in_progress', 'completion_review'])->sum(),
+            'completedBookings' => $bookingCounts->get('completed', 0),
             'totalEarnings' => $provider->bookings()
                 ->where('status', 'completed')
-                ->join('services', 'bookings.service_id', '=', 'services.id')
-                ->sum('services.price'),
+                ->sum('bookings.total_amount'),
             'recentBookings' => $provider->bookings()->with(['service', 'user'])->latest()->take(5)->get(),
         ]);
     }
@@ -74,11 +81,16 @@ class ProviderPortalController extends Controller
             return back()->with('error', 'Only approved bookings awaiting provider response can be accepted.');
         }
 
+        $oldStatus = $booking->status;
         $booking->update([
             'status' => 'approved',
             'provider_note' => $request->input('provider_note'),
             'provider_responded_at' => now(),
         ]);
+        $booking->refresh();
+        if ($oldStatus !== $booking->status) {
+            $this->notificationService->sendCustomerStatusUpdate($booking, $oldStatus, $booking->status, (string) ($booking->provider_note ?? ''));
+        }
 
         return back()->with('success', 'Booking accepted successfully.');
     }
@@ -99,11 +111,16 @@ class ProviderPortalController extends Controller
             'provider_note' => ['required', 'string', 'max:2000'],
         ]);
 
+        $oldStatus = $booking->status;
         $booking->update([
             'status' => 'rejected',
             'provider_note' => $validated['provider_note'],
             'provider_responded_at' => now(),
         ]);
+        $booking->refresh();
+        if ($oldStatus !== $booking->status) {
+            $this->notificationService->sendCustomerStatusUpdate($booking, $oldStatus, $booking->status, (string) ($booking->provider_note ?? ''));
+        }
 
         return redirect()->route('provider.bookings.index')->with('success', 'Booking rejected.');
     }
@@ -150,6 +167,7 @@ class ProviderPortalController extends Controller
             $status = 'completion_review';
         }
 
+        $oldStatus = $booking->status;
         $booking->update([
             'status' => $status,
             'provider_note' => $validated['provider_note'] ?? $booking->provider_note,
@@ -160,6 +178,10 @@ class ProviderPortalController extends Controller
             'proof_reviewed_at' => $validated['status'] === 'completed' ? null : $booking->proof_reviewed_at,
             'completed_at' => $validated['status'] === 'completed' ? null : $booking->completed_at,
         ]);
+        $booking->refresh();
+        if ($oldStatus !== $booking->status) {
+            $this->notificationService->sendCustomerStatusUpdate($booking, $oldStatus, $booking->status, (string) ($booking->provider_note ?? ''));
+        }
 
         return back()->with('success', $validated['status'] === 'completed'
             ? 'Proof submitted for admin review.'

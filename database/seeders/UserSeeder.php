@@ -16,7 +16,7 @@ class UserSeeder extends Seeder
         User::updateOrCreate(
             ['email' => 'admin@example.com'],
             [
-                'name' => 'ServiceHub Admin',
+                'name' => 'Digital Cafe Admin',
                 'password' => Hash::make('password'),
                 'role' => 'admin',
             ]
@@ -25,7 +25,7 @@ class UserSeeder extends Seeder
         User::updateOrCreate(
             ['email' => 'customer@example.com'],
             [
-                'name' => 'ServiceHub Customer',
+                'name' => 'Digital Cafe Customer',
                 'password' => Hash::make('password'),
                 'role' => 'user',
             ]

@@ -1,10 +1,17 @@
 <?php
 
+use App\Http\Middleware\ActiveProviderMiddleware;
+use App\Http\Middleware\AdminMiddleware;
+use App\Http\Middleware\EnsureEmailIsVerified;
+use App\Http\Middleware\LocalizationMiddleware;
+use App\Http\Middleware\OperatorMiddleware;
+use App\Http\Middleware\RateLimitPublicEndpoints;
+use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 
-return Application::configure(basePath: dirname(__DIR__))
+$application = Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
         commands: __DIR__.'/../routes/console.php',
@@ -12,10 +19,43 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
-            'admin' => \App\Http\Middleware\AdminMiddleware::class,
-            'provider.active' => \App\Http\Middleware\ActiveProviderMiddleware::class,
+            'admin' => AdminMiddleware::class,
+            'provider.active' => ActiveProviderMiddleware::class,
+            'operator' => OperatorMiddleware::class,
+            'security.headers' => SecurityHeaders::class,
+            'rate.limit.public' => RateLimitPublicEndpoints::class,
+            'localization' => LocalizationMiddleware::class,
+            'verified' => EnsureEmailIsVerified::class,
+        ]);
+
+        // Apply security headers to all web routes
+        $middleware->web(append: [
+            SecurityHeaders::class,
+        ]);
+
+        // Apply rate limiting to public endpoints (unauthenticated)
+        $middleware->web(append: [
+            RateLimitPublicEndpoints::class,
+        ]);
+
+        // Apply localization middleware to all web routes
+        $middleware->web(append: [
+            LocalizationMiddleware::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //
     })->create();
+
+$qaStorageRoot = getenv('QA_STORAGE_ROOT');
+if ($qaStorageRoot !== false && $qaStorageRoot !== '') {
+    $qaStorageRoot = str_replace('\\', '/', trim($qaStorageRoot, '/\\'));
+
+    if (getenv('APP_ENV') !== 'qa' || ! preg_match('#^storage/qa(?:-e2e-[a-f0-9-]{36})?$#i', $qaStorageRoot)) {
+        throw new RuntimeException('QA_STORAGE_ROOT is only allowed for a contained QA storage directory.');
+    }
+
+    $application->useStoragePath(dirname(__DIR__).DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $qaStorageRoot));
+}
+
+return $application;

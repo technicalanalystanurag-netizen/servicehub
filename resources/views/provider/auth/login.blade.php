@@ -3,12 +3,12 @@
 @section('content')
 <section class="mx-auto grid min-h-[720px] max-w-7xl border-y border-neutral-200 lg:grid-cols-2">
     <div class="relative hidden overflow-hidden bg-neutral-950 lg:block">
-        <img src="{{ asset('images/hero/service-professionals.jpg') }}" alt="Provider workspace" class="h-full w-full object-cover grayscale">
+        <img src="https://images.unsplash.com/photo-1521737711867-e3b97375f902?auto=format&fit=crop&w=1200&q=85" alt="Provider workspace" class="h-full w-full object-cover grayscale" loading="lazy">
         <div class="absolute inset-0 bg-black/45"></div>
         <div class="absolute inset-x-0 bottom-0 p-12 text-white">
             <a href="{{ route('home') }}" class="mb-10 inline-flex items-center gap-3 text-white">
-                <img src="{{ asset('images/service_hub_logo.png') }}" alt="ServiceHub" class="h-14 w-auto object-contain brightness-0 invert">
-                <span class="text-[1.35rem] font-bold tracking-[0.02em]">ServiceHub</span>
+                <img src="{{ asset('images/service_hub_logo.png') }}" alt="Digital Cafe Online" class="h-14 w-auto object-contain brightness-0 invert">
+                <span class="text-[1.35rem] font-bold tracking-[0.02em]">Digital Cafe Online</span>
             </a>
             <p class="max-w-md text-4xl font-semibold tracking-tight">Manage assigned jobs from a focused provider portal.</p>
         </div>

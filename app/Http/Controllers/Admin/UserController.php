@@ -157,7 +157,7 @@ class UserController extends Controller
             'approvedBookings' => $allBookings->where('status', 'approved')->count(),
             'pendingBookings' => $allBookings->where('status', 'pending')->count(),
             'rejectedBookings' => $allBookings->where('status', 'rejected')->count(),
-            'totalSpending' => $allBookings->sum(fn ($booking) => (float) ($booking->service?->price ?? 0)),
+            'totalSpending' => $allBookings->sum(fn ($booking) => (float) ($booking->total_amount ?? 0)),
         ]);
     }
 

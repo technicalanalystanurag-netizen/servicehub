@@ -35,4 +35,38 @@ return [
         ],
     ],
 
+    'cashfree' => [
+        'client_id' => env('CASHFREE_CLIENT_ID'),
+        'client_secret' => env('CASHFREE_CLIENT_SECRET'),
+        'environment' => env('CASHFREE_ENVIRONMENT', 'sandbox'), // 'sandbox' or 'production'
+    ],
+
+    'admin_notifications' => [
+        'email' => env('ADMIN_NOTIFICATION_EMAIL', 'kushwahaanurag838036@gmail.com'),
+        'email_enabled' => env('ADMIN_EMAIL_NOTIFICATIONS_ENABLED', true),
+        'whatsapp_enabled' => env('ADMIN_WHATSAPP_NOTIFICATIONS_ENABLED', true),
+    ],
+
+    'booking_notification' => [
+        'admin_email' => env('BOOKING_NOTIFICATION_EMAIL', 'kushwahaanurag838036@gmail.com'),
+    ],
+
+    'whatsapp' => [
+        'api_version' => env('WHATSAPP_CLOUD_API_VERSION', 'v22.0'),
+        'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID', ''),
+        'business_account_id' => env('WHATSAPP_BUSINESS_ACCOUNT_ID', ''),
+        'access_token' => env('WHATSAPP_ACCESS_TOKEN', ''),
+        'admin_number' => env('WHATSAPP_ADMIN_NUMBER', '+917991682074'),
+        'notification_template' => env('WHATSAPP_NOTIFICATION_TEMPLATE', ''),
+    ],
+
+    'mailtrap' => [
+        'host' => env('MAILTRAP_HOST', 'sandbox.smtp.mailtrap.io'),
+        'port' => env('MAILTRAP_PORT', 2525),
+        'username' => env('MAILTRAP_USERNAME'),
+        'password' => env('MAILTRAP_PASSWORD'),
+        'from_address' => env('MAILTRAP_FROM_ADDRESS'),
+        'from_name' => env('MAILTRAP_FROM_NAME', env('APP_NAME', 'Digital Cafe Online')),
+    ],
+
 ];

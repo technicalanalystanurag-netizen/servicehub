@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 675" role="img" aria-labelledby="title">
+  <title id="title">Digital identity document illustration</title>
+  <rect width="900" height="675" rx="40" fill="#f3f5f8"/>
+  <circle cx="735" cy="135" r="95" fill="#f8d7bd"/>
+  <rect x="176" y="160" width="520" height="356" rx="28" fill="#fff" stroke="#1b2c47" stroke-width="14"/>
+  <rect x="226" y="218" width="145" height="174" rx="18" fill="#d9e7f2"/>
+  <circle cx="299" cy="273" r="35" fill="#eb8b52"/>
+  <path d="M248 363c9-38 31-56 52-56s43 18 52 56" fill="#1b2c47"/>
+  <path d="M420 248h210M420 300h175M420 352h190M226 444h404" stroke="#8091a6" stroke-width="16" stroke-linecap="round"/>
+</svg>

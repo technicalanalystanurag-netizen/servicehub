@@ -37,8 +37,8 @@
                     <dd class="mt-3 text-2xl font-semibold">{{ substr($booking->booking_time, 0, 5) }}</dd>
                 </div>
                 <div class="border border-neutral-200 bg-white p-6">
-                    <dt class="text-sm font-semibold uppercase tracking-[0.18em] text-neutral-500">Price</dt>
-                    <dd class="mt-3 text-2xl font-semibold">RM {{ number_format($booking->service->price, 2) }}</dd>
+                    <dt class="text-sm font-semibold uppercase tracking-[0.18em] text-neutral-500">Service charge</dt>
+                    <dd class="mt-3 text-2xl font-semibold">{{ $booking->total_amount !== null ? '₹'.number_format((float) $booking->total_amount, 2) : 'Awaiting confirmation' }}</dd>
                 </div>
                 <div class="border border-neutral-200 bg-white p-6">
                     <dt class="text-sm font-semibold uppercase tracking-[0.18em] text-neutral-500">Duration</dt>

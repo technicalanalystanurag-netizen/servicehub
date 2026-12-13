@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 675" role="img" aria-labelledby="title">
+  <title id="title">Business and tax portal information illustration</title>
+  <rect width="900" height="675" rx="40" fill="#f2f4f3"/>
+  <circle cx="710" cy="132" r="88" fill="#f2d2b9"/>
+  <rect x="153" y="198" width="594" height="330" rx="26" fill="#fff" stroke="#263b4b" stroke-width="14"/>
+  <path d="M227 441V365h78v76M344 441V316h78v125M461 441V271h78v170M578 441V343h78v98" fill="#dcebe4" stroke="#263b4b" stroke-width="11" stroke-linejoin="round"/>
+  <path d="M224 477h432" stroke="#263b4b" stroke-width="12" stroke-linecap="round"/>
+  <path d="M300 260l72-36 58 22 85-54" fill="none" stroke="#e98f5e" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

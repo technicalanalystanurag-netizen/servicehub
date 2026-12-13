@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Booking;
 use App\Models\Service;
+use App\Services\BookingNotificationService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,6 +13,8 @@ use Illuminate\Validation\Rule;
 
 class BookingController extends Controller
 {
+    public function __construct(protected BookingNotificationService $notificationService) {}
+
     /**
      * Display a listing of the resource.
      */
@@ -53,11 +56,20 @@ class BookingController extends Controller
         }
 
         $selectedService = $request->query('service_id')
-            ? Service::with('provider')->find($request->query('service_id'))
+            ? Service::active()
+                ->with('provider')
+                ->whereNotNull('cafe_service_charge')
+                ->whereNotNull('cafe_charge_approved_at')
+                ->find($request->query('service_id'))
             : null;
 
         return view('bookings.create', [
-            'services' => Service::with('provider')->orderBy('name')->get(),
+            'services' => Service::active()
+                ->with('provider')
+                ->whereNotNull('cafe_service_charge')
+                ->whereNotNull('cafe_charge_approved_at')
+                ->orderBy('name')
+                ->get(),
             'selectedService' => $request->query('service_id'),
             'selectedServiceModel' => $selectedService,
         ]);
@@ -80,7 +92,10 @@ class BookingController extends Controller
             'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:1024'],
         ]);
 
-        $service = Service::findOrFail($validated['service_id']);
+        $service = Service::with('category')->findOrFail($validated['service_id']);
+        if (! $service->isPubliclyAvailable() || ! $service->hasApprovedCafeCharge() || $service->requiresManualQuote()) {
+            return back()->withInput()->with('error', 'This service cannot be booked until its charge is approved.');
+        }
         $receiptPath = $request->file('receipt')->store('receipts', 'public');
 
         $request->user()->bookings()->create([
@@ -88,6 +103,7 @@ class BookingController extends Controller
             'provider_id' => $service->provider_id,
             'booking_date' => $validated['booking_date'],
             'booking_time' => $validated['booking_time'],
+            'total_amount' => $service->cafe_service_charge,
             'notes' => $validated['notes'] ?? null,
             'receipt_path' => $receiptPath,
             'status' => 'pending',
@@ -219,7 +235,13 @@ class BookingController extends Controller
             'status' => ['required', Rule::in($this->statuses())],
         ]);
 
+        $oldStatus = $booking->status;
         $booking->update($validated);
+        $booking->refresh();
+
+        if ($oldStatus !== $booking->status) {
+            $this->notificationService->sendCustomerStatusUpdate($booking, $oldStatus, $booking->status);
+        }
 
         return back()->with('success', 'Booking status updated successfully.');
     }
@@ -236,6 +258,8 @@ class BookingController extends Controller
             ],
         ]);
 
+        $oldStatus = $booking->status;
+
         if ($validated['decision'] === 'approved') {
             $booking->update([
                 'payment_status' => 'approved',
@@ -243,18 +267,28 @@ class BookingController extends Controller
                 'payment_reviewed_at' => now(),
                 'payment_review_note' => null,
             ]);
-
-            return back()->with('success', 'Payment approved and booking approved.');
+        } else {
+            $booking->update([
+                'payment_status' => 'rejected',
+                'status' => 'rejected',
+                'payment_reviewed_at' => now(),
+                'payment_review_note' => $validated['payment_review_note'],
+            ]);
         }
 
-        $booking->update([
-            'payment_status' => 'rejected',
-            'status' => 'rejected',
-            'payment_reviewed_at' => now(),
-            'payment_review_note' => $validated['payment_review_note'],
-        ]);
+        $booking->refresh();
+        if ($oldStatus !== $booking->status) {
+            $this->notificationService->sendCustomerStatusUpdate(
+                $booking,
+                $oldStatus,
+                $booking->status,
+                (string) ($booking->payment_review_note ?? '')
+            );
+        }
 
-        return back()->with('success', 'Payment rejected and the user can re-upload a receipt.');
+        return back()->with('success', $validated['decision'] === 'approved'
+            ? 'Payment approved and booking approved.'
+            : 'Payment rejected and the user can re-upload a receipt.');
     }
 
     public function reviewProof(Request $request, Booking $booking): RedirectResponse
@@ -273,6 +307,8 @@ class BookingController extends Controller
             ],
         ]);
 
+        $oldStatus = $booking->status;
+
         if ($validated['decision'] === 'approved') {
             $booking->update([
                 'status' => 'completed',
@@ -281,19 +317,29 @@ class BookingController extends Controller
                 'proof_reviewed_at' => now(),
                 'completed_at' => now(),
             ]);
-
-            return back()->with('success', 'Proof approved and booking marked completed.');
+        } else {
+            $booking->update([
+                'status' => 'in_progress',
+                'proof_status' => 'rejected',
+                'proof_review_note' => $validated['proof_review_note'],
+                'proof_reviewed_at' => now(),
+                'completed_at' => null,
+            ]);
         }
 
-        $booking->update([
-            'status' => 'in_progress',
-            'proof_status' => 'rejected',
-            'proof_review_note' => $validated['proof_review_note'],
-            'proof_reviewed_at' => now(),
-            'completed_at' => null,
-        ]);
+        $booking->refresh();
+        if ($oldStatus !== $booking->status) {
+            $this->notificationService->sendCustomerStatusUpdate(
+                $booking,
+                $oldStatus,
+                $booking->status,
+                (string) ($booking->proof_review_note ?? '')
+            );
+        }
 
-        return back()->with('success', 'Proof sent back to provider for resubmission.');
+        return back()->with('success', $validated['decision'] === 'approved'
+            ? 'Proof approved and booking marked completed.'
+            : 'Proof sent back to provider for resubmission.');
     }
 
     private function statuses(): array

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 675" role="img" aria-labelledby="title">
+  <title id="title">Travel booking assistance illustration</title>
+  <rect width="900" height="675" rx="40" fill="#eff5f5"/>
+  <circle cx="714" cy="145" r="92" fill="#f2d1b8"/>
+  <rect x="164" y="210" width="570" height="300" rx="28" fill="#fff" stroke="#243b4a" stroke-width="14"/>
+  <path d="M213 285h472M213 365h472M213 445h472" stroke="#d4e4e6" stroke-width="12"/>
+  <path d="M285 245v36M388 245v36M491 245v36M594 245v36M285 365v36M388 365v36M491 365v36M594 365v36" stroke="#243b4a" stroke-width="12" stroke-linecap="round"/>
+  <path d="M302 463l142-42 42-144 27 3-10 135 113-34 25 13-118 70-12 73-25 9-16-64-117 21z" fill="#e98d5d" stroke="#243b4a" stroke-width="9" stroke-linejoin="round"/>
+</svg>

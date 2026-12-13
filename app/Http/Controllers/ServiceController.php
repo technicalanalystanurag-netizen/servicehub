@@ -2,13 +2,15 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Service;
-use App\Models\ServiceImage;
 use App\Models\Provider;
+use App\Models\Service;
+use App\Models\ServiceCategory;
+use App\Models\ServiceImage;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 class ServiceController extends Controller
 {
@@ -18,19 +20,53 @@ class ServiceController extends Controller
     public function index(Request $request): View
     {
         $search = $request->query('q');
+        $categorySlug = $request->query('category');
+        $status = $request->query('status', 'all');
+        $status = in_array($status, ['pending', 'published'], true) ? $status : 'all';
+        $selectedCategory = $categorySlug
+            ? ServiceCategory::query()->where('slug', $categorySlug)->first()
+            : null;
+
+        $pendingCount = Service::query()
+            ->where(fn ($query) => $query
+                ->whereNull('public_approved_at')
+                ->orWhere('verification_status', '!=', 'verified')
+                ->orWhere('is_active', false))
+            ->count();
+
+        $publishedCount = Service::query()
+            ->whereNotNull('public_approved_at')
+            ->where('verification_status', 'verified')
+            ->where('is_active', true)
+            ->whereHas('category', fn ($query) => $query->where('is_active', true))
+            ->count();
 
         return view('services.index', [
             'services' => Service::query()
-                ->with('images')
-                ->with('provider')
+                ->with(['images', 'provider', 'category'])
+                ->when($selectedCategory, fn ($query) => $query->where('category_id', $selectedCategory->id))
+                ->when($status === 'pending', fn ($query) => $query->where(fn ($query) => $query
+                    ->whereNull('public_approved_at')
+                    ->orWhere('verification_status', '!=', 'verified')
+                    ->orWhere('is_active', false)))
+                ->when($status === 'published', fn ($query) => $query
+                    ->whereNotNull('public_approved_at')
+                    ->where('verification_status', 'verified')
+                    ->where('is_active', true))
                 ->when($search, fn ($query) => $query->where(function ($query) use ($search) {
                     $query->where('name', 'like', "%{$search}%")
+                        ->orWhere('short_description', 'like', "%{$search}%")
                         ->orWhere('description', 'like', "%{$search}%");
                 }))
                 ->latest()
                 ->paginate(10)
                 ->withQueryString(),
             'search' => $search,
+            'categories' => ServiceCategory::orderBy('sort_order')->orderBy('name')->get(),
+            'selectedCategory' => $selectedCategory,
+            'status' => $status,
+            'pendingCount' => $pendingCount,
+            'publishedCount' => $publishedCount,
         ]);
     }
 
@@ -41,6 +77,7 @@ class ServiceController extends Controller
     {
         return view('services.create', [
             'providers' => Provider::orderBy('name')->get(),
+            'categories' => ServiceCategory::active()->get(),
         ]);
     }
 
@@ -51,13 +88,7 @@ class ServiceController extends Controller
     {
         $validated = $this->validated($request, requireCover: true);
 
-        $service = Service::create([
-            'name' => $validated['name'],
-            'provider_id' => $validated['provider_id'],
-            'description' => $validated['description'],
-            'price' => $validated['price'],
-            'duration' => $validated['duration'],
-        ]);
+        $service = Service::create($this->serviceAttributes($request, $validated));
 
         $this->storeImages($service, $request);
 
@@ -84,6 +115,12 @@ class ServiceController extends Controller
         return view('services.edit', [
             'service' => $service,
             'providers' => Provider::orderBy('name')->get(),
+            'categories' => ServiceCategory::query()
+                ->where('is_active', true)
+                ->orWhere('id', $service->category_id)
+                ->orderBy('sort_order')
+                ->orderBy('name')
+                ->get(),
         ]);
     }
 
@@ -94,13 +131,7 @@ class ServiceController extends Controller
     {
         $validated = $this->validated($request, requireCover: false);
 
-        $service->update([
-            'name' => $validated['name'],
-            'provider_id' => $validated['provider_id'],
-            'description' => $validated['description'],
-            'price' => $validated['price'],
-            'duration' => $validated['duration'],
-        ]);
+        $service->update($this->serviceAttributes($request, $validated, $service));
 
         if ($request->hasFile('cover_image')) {
             $this->deleteImages($service);
@@ -161,14 +192,101 @@ class ServiceController extends Controller
     {
         return $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'provider_id' => ['required', 'exists:providers,id'],
+            'hindi_name' => ['nullable', 'string', 'max:255'],
+            'slug' => [
+                Rule::requiredIf($request->route('service') === null),
+                'nullable',
+                'string',
+                'alpha_dash',
+                'max:255',
+                Rule::unique('services', 'slug')->ignore($request->route('service')?->id),
+            ],
+            'provider_id' => ['nullable', 'exists:providers,id'],
+            'category_id' => ['required', 'exists:service_categories,id'],
+            'short_description' => ['nullable', 'string', 'max:500'],
             'description' => ['required', 'string'],
-            'price' => ['required', 'numeric', 'min:0'],
+            'cafe_service_charge' => [
+                $request->boolean('approve_cafe_charge') ? 'required' : 'nullable',
+                'numeric',
+                $request->boolean('approve_cafe_charge') ? 'min:0.01' : 'min:0',
+            ],
+            'approve_cafe_charge' => ['nullable', 'boolean'],
+            'government_fee' => ['nullable', 'numeric', 'min:0'],
+            'government_fee_note' => ['nullable', 'string', 'max:2000'],
+            'government_fee_source_url' => ['nullable', 'url', 'max:2048', 'required_with:government_fee'],
+            'government_fee_verified_at' => ['nullable', 'date', 'required_with:government_fee'],
+            'eligibility' => ['nullable', 'string', 'max:5000'],
+            'official_application_url' => ['nullable', 'url', 'max:2048'],
+            'processing_notes' => ['nullable', 'string', 'max:5000'],
+            'tax_treatment_note' => ['nullable', 'string', 'max:2000'],
+            'tax_amount' => ['nullable', 'numeric', 'min:0'],
+            'tax_source_url' => ['nullable', 'url', 'max:2048', 'required_with:tax_amount'],
+            'tax_verified_at' => ['nullable', 'date', 'required_with:tax_amount'],
+            'request_mode' => ['required', Rule::in(['standard', 'manual_quote'])],
+            'approve_publication' => ['nullable', 'boolean'],
+            'verification_status' => [
+                'required',
+                Rule::in($request->boolean('approve_publication')
+                    ? ['verified']
+                    : ['verified', 'partially_verified', 'requires_admin_review', 'temporarily_unavailable']),
+            ],
+            'research_source_url' => ['nullable', 'url', 'max:2048'],
+            'research_verified_at' => ['nullable', 'date'],
+            'is_active' => ['nullable', 'boolean'],
+            'is_featured' => ['nullable', 'boolean'],
             'duration' => ['required', 'integer', 'min:1'],
             'cover_image' => [$requireCover ? 'required' : 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'gallery_images' => ['nullable', 'array', 'max:3'],
             'gallery_images.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
+    }
+
+    private function serviceAttributes(Request $request, array $validated, ?Service $service = null): array
+    {
+        $charge = $validated['cafe_service_charge'] ?? null;
+        $approvingCharge = $request->boolean('approve_cafe_charge');
+        $approvingPublication = $request->boolean('approve_publication');
+        $sameApprovedCharge = $service?->cafe_service_charge !== null
+            && $charge !== null
+            && number_format((float) $service->cafe_service_charge, 2, '.', '') === number_format((float) $charge, 2, '.', '');
+
+        return [
+            'name' => $validated['name'],
+            'hindi_name' => $validated['hindi_name'] ?? $service?->hindi_name,
+            'slug' => $validated['slug'] ?? $service?->slug,
+            'provider_id' => $validated['provider_id'] ?? null,
+            'category_id' => $validated['category_id'] ?? null,
+            'short_description' => $validated['short_description']
+                ?: str($validated['description'])->limit(180)->toString(),
+            'description' => $validated['description'],
+            'duration' => $validated['duration'],
+            'cafe_service_charge' => $charge,
+            'cafe_charge_approved_at' => $approvingCharge
+                ? ($sameApprovedCharge ? $service->cafe_charge_approved_at : now())
+                : null,
+            'cafe_charge_approved_by' => $approvingCharge ? $request->user()->id : null,
+            'government_fee' => $validated['government_fee'] ?? null,
+            'government_fee_note' => $validated['government_fee_note'] ?? null,
+            'government_fee_source_url' => $validated['government_fee_source_url'] ?? null,
+            'government_fee_verified_at' => $validated['government_fee_verified_at'] ?? null,
+            'eligibility' => $validated['eligibility'] ?? null,
+            'official_application_url' => $validated['official_application_url'] ?? null,
+            'processing_notes' => $validated['processing_notes'] ?? null,
+            'tax_treatment_note' => $validated['tax_treatment_note'] ?? null,
+            'tax_amount' => $validated['tax_amount'] ?? null,
+            'tax_source_url' => $validated['tax_source_url'] ?? null,
+            'tax_verified_at' => $validated['tax_verified_at'] ?? null,
+            'request_mode' => $validated['request_mode'],
+            'public_approved_at' => $approvingPublication
+                ? ($service?->public_approved_at ?? now())
+                : null,
+            'public_approved_by' => $approvingPublication ? $request->user()->id : null,
+            'verification_status' => $validated['verification_status'],
+            'research_source_url' => $validated['research_source_url'] ?? null,
+            'research_verified_at' => $validated['research_verified_at'] ?? null,
+            'is_active' => $request->boolean('is_active'),
+            'is_featured' => $request->boolean('is_featured'),
+        ];
     }
 
     private function storeImages(Service $service, Request $request, bool $append = false): void

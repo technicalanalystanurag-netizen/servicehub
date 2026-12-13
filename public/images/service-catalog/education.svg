@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 675" role="img" aria-labelledby="title">
+  <title id="title">Education and examination form illustration</title>
+  <rect width="900" height="675" rx="40" fill="#f3f3fb"/>
+  <circle cx="180" cy="140" r="85" fill="#f5d2b7"/>
+  <path d="M178 244c110-76 212-76 310 0v272c-98-76-200-76-310 0z" fill="#fff" stroke="#26334b" stroke-width="14" stroke-linejoin="round"/>
+  <path d="M488 244c100-76 205-76 310 0v272c-105-76-210-76-310 0z" fill="#e1e9f4" stroke="#26334b" stroke-width="14" stroke-linejoin="round"/>
+  <path d="M231 302h188M231 360h188M231 418h188M548 302h190M548 360h190M548 418h190" stroke="#8290a2" stroke-width="15" stroke-linecap="round"/>
+  <path d="M665 120l73 45-120 197-73-45z" fill="#ee9866" stroke="#26334b" stroke-width="10"/>
+</svg>

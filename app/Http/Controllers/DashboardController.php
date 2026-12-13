@@ -14,24 +14,30 @@ class DashboardController extends Controller
         $user = auth()->user();
 
         if ($user->isAdmin()) {
+            $bookingCounts = Booking::query()
+                ->selectRaw('status, COUNT(*) as total')
+                ->groupBy('status')
+                ->pluck('total', 'status')
+                ->map(fn ($count) => (int) $count);
+
             return view('dashboard', [
                 'totalServices' => Service::count(),
                 'totalProviders' => Provider::count(),
                 'availableProviders' => Provider::where('status', 'available')->count(),
                 'busyProviders' => Provider::where('status', 'busy')->count(),
                 'inactiveProviders' => Provider::where('status', 'inactive')->count(),
-                'totalBookings' => Booking::count(),
-                'pendingBookings' => Booking::where('status', 'pending')->count(),
-                'completedBookings' => Booking::where('status', 'completed')->count(),
+                'totalBookings' => $bookingCounts->sum(),
+                'pendingBookings' => $bookingCounts->get('pending', 0),
+                'completedBookings' => $bookingCounts->get('completed', 0),
                 'recentBookings' => Booking::with(['user', 'service', 'provider'])->latest()->take(5)->get(),
                 'topProviders' => Provider::withCount('bookings')->orderByDesc('bookings_count')->take(5)->get(),
                 'recentProviders' => Provider::latest()->take(5)->get(),
                 'statusCounts' => [
-                    'pending' => Booking::where('status', 'pending')->count(),
-                    'approved' => Booking::where('status', 'approved')->count(),
-                    'rejected' => Booking::where('status', 'rejected')->count(),
-                    'completion_review' => Booking::where('status', 'completion_review')->count(),
-                    'completed' => Booking::where('status', 'completed')->count(),
+                    'pending' => $bookingCounts->get('pending', 0),
+                    'approved' => $bookingCounts->get('approved', 0),
+                    'rejected' => $bookingCounts->get('rejected', 0),
+                    'completion_review' => $bookingCounts->get('completion_review', 0),
+                    'completed' => $bookingCounts->get('completed', 0),
                 ],
             ]);
         }
@@ -54,7 +60,7 @@ class DashboardController extends Controller
                 ->take(3)
                 ->get(),
             'recentBookings' => $user->bookings()->with(['service', 'provider'])->latest()->take(5)->get(),
-            'recommendedServices' => Service::with(['images', 'provider'])->latest()->take(6)->get(),
+            'recommendedServices' => Service::featured()->with(['images', 'provider', 'category'])->latest()->take(6)->get(),
         ]);
     }
 }

@@ -1,19 +1,179 @@
 <?php
 
+use App\Http\Controllers\Admin\ProviderController;
+use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\AdminOperatorController;
+use App\Http\Controllers\AdminWorkspaceController;
 use App\Http\Controllers\BookingController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\Admin\UserController;
-use App\Http\Controllers\Admin\ProviderController;
+use App\Http\Controllers\DocumentController;
+use App\Http\Controllers\DocumentReplacementController;
+use App\Http\Controllers\LanguageController;
+use App\Http\Controllers\MailController;
+use App\Http\Controllers\OperatorController;
+use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PolicyController;
 use App\Http\Controllers\ProfilePhotoController;
 use App\Http\Controllers\Provider\Auth\ProviderSessionController;
 use App\Http\Controllers\Provider\ProviderPortalController;
+use App\Http\Controllers\PublicServiceController;
+use App\Http\Controllers\ReceiptController;
+use App\Http\Controllers\RefundController;
 use App\Http\Controllers\ServiceController;
+use App\Models\Service;
+use App\Models\ServiceCategory;
 use Illuminate\Support\Facades\Route;
 
+// Public home
 Route::get('/', function () {
-    return auth()->check() ? redirect()->route('dashboard') : view('welcome');
+    if (auth()->check()) {
+        return redirect()->route('dashboard');
+    }
+
+    return view('welcome', [
+        'homepageCategories' => ServiceCategory::active()->get(['name', 'slug']),
+        'featuredServices' => Service::featured()
+            ->with(['category', 'images'])
+            ->latest()
+            ->take(3)
+            ->get(),
+    ]);
 })->name('home');
 
+// Public service catalog (no auth)
+Route::get('/services', [PublicServiceController::class, 'index'])->name('services.catalog');
+Route::get('/services/categories/{category:slug}', [PublicServiceController::class, 'category'])->name('services.category');
+Route::get('/services/{service:slug}', [PublicServiceController::class, 'show'])->name('services.show');
+Route::get('/services/{service}/apply', [PublicServiceController::class, 'apply'])->name('services.apply');
+Route::post('/services/{service}/apply', [PublicServiceController::class, 'store'])->name('services.apply.store');
+
+// Individual service pages (cafe-style - each posts to online_form)
+Route::get('/pancard', [PublicServiceController::class, 'pancard'])->name('services.pancard');
+Route::get('/aadhar', [PublicServiceController::class, 'aadhar'])->name('services.aadhar');
+Route::get('/form-filling', [PublicServiceController::class, 'formFilling'])->name('services.form-filling');
+Route::get('/printing', [PublicServiceController::class, 'printing'])->name('services.printing');
+Route::get('/photo-frame', [PublicServiceController::class, 'photoFrame'])->name('services.photo-frame');
+Route::get('/resume', [PublicServiceController::class, 'resume'])->name('services.resume');
+Route::get('/poster', [PublicServiceController::class, 'poster'])->name('services.poster');
+Route::get('/marriage-card', [PublicServiceController::class, 'marriageCard'])->name('services.marriage-card');
+Route::get('/allcard', [PublicServiceController::class, 'allCard'])->name('services.allcard');
+
+// Unified online form endpoint (all service pages POST here) - requires verified email
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::post('/online-form', [PublicServiceController::class, 'onlineForm'])->name('services.online-form');
+});
+
+// Custom task submission (easyformapply.com style) - requires verified email
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('/custom-task', [PublicServiceController::class, 'customTask'])->name('services.custom-task');
+    Route::post('/custom-task', [PublicServiceController::class, 'customTaskStore'])->name('services.custom-task.store');
+});
+
+// Public order tracking
+Route::get('/track', [PublicServiceController::class, 'track'])->middleware('throttle:30,1')->name('orders.track');
+
+// Payment routes
+Route::middleware('auth')->group(function () {
+    Route::post('/bookings/{booking}/payment/initiate', [PaymentController::class, 'initiate'])->name('bookings.payment.initiate');
+    Route::get('/bookings/{booking}/payment/return', [PaymentController::class, 'return'])->name('bookings.payment.return');
+});
+
+Route::post('/payment/webhook', [PaymentController::class, 'webhook'])->name('payment.webhook');
+
+// Policy pages
+Route::get('/privacy', [PolicyController::class, 'privacy'])->name('privacy');
+Route::get('/terms', [PolicyController::class, 'terms'])->name('terms');
+Route::get('/refund-cancellation-policy', [PolicyController::class, 'refund'])->name('refund');
+Route::get('/data-deletion', [PolicyController::class, 'dataDeletion'])->name('data.deletion');
+Route::post('/data-deletion', [PolicyController::class, 'submitDeletion'])->name('data.deletion.submit');
+Route::get('/contact', [PolicyController::class, 'contact'])->name('contact');
+Route::post('/contact', [PolicyController::class, 'submitContact'])->name('contact.submit');
+
+// Language switching
+Route::post('/language/switch', [LanguageController::class, 'switch'])->name('language.switch');
+Route::get('/language', [LanguageController::class, 'index'])->name('language.index');
+Route::get('/language/current', [LanguageController::class, 'current'])->name('language.current');
+
+// Refund routes
+Route::middleware('auth')->group(function () {
+    // Customer requests refund
+    Route::post('/bookings/{booking}/refund', [RefundController::class, 'request'])->name('bookings.refund.request');
+    // Customer views their refunds
+    Route::get('/refunds', [RefundController::class, 'index'])->name('refunds.index');
+    // View specific refund
+    Route::get('/refunds/{refund}', [RefundController::class, 'show'])->name('refunds.show');
+});
+
+Route::middleware('admin')->group(function () {
+    // Admin views all refunds
+    Route::get('/admin/refunds', [RefundController::class, 'adminIndex'])->name('admin.refunds.index');
+    Route::get('/admin/refunds/stats', [RefundController::class, 'stats'])->name('admin.refunds.stats');
+    // Admin approves/rejects refund
+    Route::patch('/admin/refunds/{refund}/approve', [RefundController::class, 'approve'])->name('admin.refunds.approve');
+    Route::patch('/admin/refunds/{refund}/reject', [RefundController::class, 'reject'])->name('admin.refunds.reject');
+    Route::get('/admin/refunds/{refund}', [RefundController::class, 'show'])->name('admin.refunds.show');
+});
+
+// Secure document access (signed URLs with encryption at rest)
+Route::get('/documents/download/{encrypted_path}', [DocumentController::class, 'download'])
+    ->name('documents.download')
+    ->where('encrypted_path', '.*');
+
+Route::get('/documents/stream/{encrypted_path}', [DocumentController::class, 'stream'])
+    ->name('documents.stream')
+    ->where('encrypted_path', '.*');
+
+// Document API (for generating signed URLs programmatically)
+Route::middleware('auth')->group(function () {
+    Route::post('/documents/signed-url', [DocumentController::class, 'generateSignedUrl'])->name('documents.signed-url');
+    Route::post('/documents/revoke-url', [DocumentController::class, 'revokeSignedUrl'])->name('documents.revoke-url');
+});
+
+// Receipt routes
+Route::middleware('auth')->group(function () {
+    Route::get('/bookings/{booking}/receipt/preview', [ReceiptController::class, 'preview'])->name('bookings.receipt.preview');
+    Route::get('/bookings/{booking}/receipt/download', [ReceiptController::class, 'download'])->name('bookings.receipt.download');
+    Route::get('/bookings/{booking}/receipt/stream', [ReceiptController::class, 'stream'])->name('bookings.receipt.stream');
+    Route::post('/bookings/{booking}/receipt/generate', [ReceiptController::class, 'generate'])->name('bookings.receipt.generate');
+});
+
+// Document Replacement API (citizen staging + operator review)
+Route::middleware('auth')->group(function () {
+    // Citizen: Stage replacement for a booking's document
+    Route::post('/bookings/{booking}/documents/replacements', [DocumentReplacementController::class, 'store'])
+        ->name('bookings.documents.replacements.store');
+
+    // Citizen: List pending replacements for a booking (tracking modal)
+    Route::get('/bookings/{booking}/documents/replacements', [DocumentReplacementController::class, 'index'])
+        ->name('bookings.documents.replacements.index');
+
+    // Citizen: Cancel a staged replacement before review
+    Route::delete('/bookings/{booking}/documents/replacements/{replacement}', [DocumentReplacementController::class, 'cancel'])
+        ->name('bookings.documents.replacements.cancel');
+});
+
+// Operator: Review replacements (approve/reject)
+Route::middleware('operator')->group(function () {
+    Route::get('/operator/replacements', [DocumentReplacementController::class, 'pending'])
+        ->name('operator.replacements.pending');
+
+    Route::patch('/operator/replacements/{replacement}/review', [DocumentReplacementController::class, 'review'])
+        ->name('operator.replacements.review');
+
+    Route::post('/operator/replacements/{replacement}/commit', [DocumentReplacementController::class, 'commit'])
+        ->name('operator.replacements.commit');
+});
+
+// Admin: Also allow admin to review/commit
+Route::middleware('admin')->group(function () {
+    Route::patch('/admin/replacements/{replacement}/review', [DocumentReplacementController::class, 'review'])
+        ->name('admin.replacements.review');
+
+    Route::post('/admin/replacements/{replacement}/commit', [DocumentReplacementController::class, 'commit'])
+        ->name('admin.replacements.commit');
+});
+
+// Provider routes
 Route::middleware('guest:provider')->prefix('provider')->name('provider.')->group(function () {
     Route::get('/login', [ProviderSessionController::class, 'create'])->name('login');
     Route::post('/login', [ProviderSessionController::class, 'store'])->name('login.store');
@@ -30,17 +190,35 @@ Route::middleware(['auth:provider', 'provider.active'])->prefix('provider')->nam
     Route::patch('/bookings/{booking}/status', [ProviderPortalController::class, 'updateStatus'])->name('bookings.status.update');
 });
 
+// Customer routes (auth required)
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::get('/profile', [ProfilePhotoController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile/photo', [ProfilePhotoController::class, 'update'])->name('profile.photo.update');
     Route::delete('/profile/photo', [ProfilePhotoController::class, 'destroy'])->name('profile.photo.destroy');
-
-    Route::resource('services', ServiceController::class)->only(['index', 'show']);
     Route::resource('bookings', BookingController::class)->only(['index', 'create', 'store', 'show']);
     Route::patch('/bookings/{booking}/receipt', [BookingController::class, 'reuploadReceipt'])->name('bookings.receipt.update');
 
     Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
+        // Administrative workspace
+        Route::get('/', [AdminWorkspaceController::class, 'dashboard'])->name('dashboard');
+        Route::get('/workspace', [AdminWorkspaceController::class, 'workspace'])->name('workspace');
+        Route::get('/history', [AdminWorkspaceController::class, 'history'])->name('history');
+        Route::get('/requests', [AdminWorkspaceController::class, 'requests'])->name('requests');
+        Route::get('/operator-desk', [AdminWorkspaceController::class, 'operators'])->name('operators.activity');
+        Route::get('/audit-trail', [AdminWorkspaceController::class, 'audit'])->name('audit');
+
+        Route::prefix('requests')->name('requests.')->group(function () {
+            Route::patch('/{booking}/claim', [AdminWorkspaceController::class, 'claim'])->name('claim');
+            Route::patch('/{booking}/release', [AdminWorkspaceController::class, 'release'])->name('release');
+            Route::patch('/{booking}/assign', [AdminWorkspaceController::class, 'assign'])->name('assign');
+            Route::patch('/{booking}/accept', [AdminWorkspaceController::class, 'accept'])->name('accept');
+            Route::patch('/{booking}/reject', [AdminWorkspaceController::class, 'reject'])->name('reject');
+            Route::patch('/{booking}/progress', [AdminWorkspaceController::class, 'progress'])->name('progress');
+            Route::patch('/{booking}/request-documents', [AdminWorkspaceController::class, 'requestDocuments'])->name('documents');
+            Route::patch('/{booking}/complete', [AdminWorkspaceController::class, 'complete'])->name('complete');
+        });
+
         Route::get('/providers/performance', [ProviderController::class, 'performance'])->name('providers.performance');
         Route::resource('providers', ProviderController::class);
         Route::resource('services', ServiceController::class)->except(['show']);
@@ -54,6 +232,43 @@ Route::middleware('auth')->group(function () {
         Route::delete('/bookings/{booking}', [BookingController::class, 'adminDestroy'])->name('bookings.destroy');
         Route::get('/users/{user}/bookings', [UserController::class, 'bookings'])->name('users.bookings');
         Route::resource('users', UserController::class);
+
+        // Mail settings (SMTP / delivery config)
+        Route::get('/mail-settings', [MailController::class, 'settings'])->name('mail.settings');
+        Route::post('/mail-settings', [MailController::class, 'save'])->name('mail.settings.save');
+        Route::post('/mail-settings/test', [MailController::class, 'test'])->name('mail.settings.test');
+        Route::get('/mail-settings/status', [MailController::class, 'status'])->name('mail.settings.status');
+
+        // Admin operator management
+        Route::prefix('operators')->name('operators.')->group(function () {
+            Route::get('/', [AdminOperatorController::class, 'index'])->name('index');
+            Route::get('/pending', [AdminOperatorController::class, 'pending'])->name('pending');
+            Route::patch('/{operator}/approve', [AdminOperatorController::class, 'approve'])->name('approve');
+            Route::patch('/{operator}/reject', [AdminOperatorController::class, 'reject'])->name('reject');
+            Route::patch('/{operator}/toggle-active', [AdminOperatorController::class, 'toggleActive'])->name('toggle');
+            Route::get('/bookings', [AdminOperatorController::class, 'bookings'])->name('bookings');
+            Route::patch('/bookings/{booking}/assign', [AdminOperatorController::class, 'assignTask'])->name('bookings.assign');
+            Route::get('/documents/{document}', [AdminOperatorController::class, 'inspectDocument'])->name('documents.inspect');
+            Route::patch('/documents/{document}/verify', [AdminOperatorController::class, 'verifyDocument'])->name('documents.verify');
+        });
+    });
+});
+
+// Operator portal routes
+Route::prefix('operator')->name('operator.')->group(function () {
+    Route::get('/login', [OperatorController::class, 'login'])->name('login');
+    Route::post('/login', [OperatorController::class, 'authenticate'])->name('authenticate');
+    Route::get('/register', [OperatorController::class, 'register'])->name('register');
+    Route::post('/register', [OperatorController::class, 'store'])->name('store');
+    Route::post('/logout', [OperatorController::class, 'logout'])->name('logout');
+
+    Route::middleware('operator')->group(function () {
+        Route::get('/dashboard', [OperatorController::class, 'dashboard'])->name('dashboard');
+        Route::get('/tasks', [OperatorController::class, 'availableTasks'])->name('tasks');
+        Route::post('/tasks/{booking}/assign', [OperatorController::class, 'assign'])->name('tasks.assign');
+        Route::get('/tasks/{booking}', [OperatorController::class, 'task'])->name('task');
+        Route::patch('/tasks/{booking}/status', [OperatorController::class, 'updateStatus'])->name('tasks.status');
+        Route::patch('/tasks/{booking}/proof', [OperatorController::class, 'uploadProof'])->name('tasks.proof');
     });
 });
 

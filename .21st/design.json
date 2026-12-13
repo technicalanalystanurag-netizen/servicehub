@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "project": {
+    "name": "servicehub",
+    "productType": "Digital service and cyber cafe assistance platform",
+    "stack": [
+      "tailwind-v4",
+      "vite"
+    ]
+  },
+  "sources": {
+    "tokens": [],
+    "components": [],
+    "assets": [
+      "public/images"
+    ],
+    "instructions": [
+      "DESIGN.md"
+    ]
+  },
+  "design": {
+    "colorMode": "light",
+    "colors": {
+      "primary": "#0F172A",
+      "accent": "#F97316",
+      "background": "#F8FAFC",
+      "surface": "#FFFFFF",
+      "textMuted": "#64748B",
+      "border": "#E2E8F0"
+    },
+    "typography": {
+      "body": "Inter",
+      "display": "Plus Jakarta Sans",
+      "hindiFallback": "Noto Sans Devanagari"
+    },
+    "spacing": {
+      "base": "4px",
+      "density": "comfortable"
+    },
+    "radius": {
+      "control": "0.75rem",
+      "card": "1rem"
+    },
+    "shadows": {
+      "default": "subtle"
+    },
+    "motion": {
+      "duration": "200ms",
+      "reducedMotion": "respect"
+    },
+    "density": "comfortable"
+  },
+  "components": {
+    "installed": [],
+    "preferredPrimitives": [
+      "Existing Blade components",
+      "Tailwind CSS utilities",
+      "Lucide icons"
+    ],
+    "patterns": [
+      "Responsive service search",
+      "Clear service-fee disclosure",
+      "Accessible application forms"
+    ]
+  },
+  "constraints": {
+    "must": [
+      "Preserve existing routes, form fields, and customer workflows",
+      "Use only product claims supported by the application",
+      "Keep service imagery contextually relevant"
+    ],
+    "avoid": [
+      "Unrelated stock imagery",
+      "Unverified testimonials or performance claims",
+      "Implying government affiliation"
+    ]
+  },
+  "decisions": [
+    "Use the existing light navy-and-orange service platform direction for customer-facing screens."
+  ],
+  "evidence": [
+    {
+      "fact": "project.instructions",
+      "source": "DESIGN.md"
+    },
+    {
+      "fact": "design.tokens",
+      "source": "resources/css/app.css"
+    },
+    {
+      "fact": "design.direction",
+      "source": "docs/UI_DESIGN_SYSTEM.md"
+    },
+    {
+      "fact": "project.stack:tailwind-v4",
+      "source": "package.json"
+    },
+    {
+      "fact": "project.stack:vite",
+      "source": "package.json"
+    }
+  ],
+  "generatedAt": "2026-12-13T02:42:37.484Z"
+}

@@ -17,7 +17,10 @@ class DatabaseSeeder extends Seeder
         $this->call([
             UserSeeder::class,
             ProviderSeeder::class,
+            ServiceCategorySeeder::class,
             ServiceSeeder::class,
+            ExpandedServiceCatalogSeeder::class,
+            OperatorSeeder::class,
         ]);
     }
 }

@@ -60,7 +60,7 @@
 @if($bookings->isEmpty())
     <section class="mt-8 border border-dashed border-neutral-300 bg-neutral-50 p-14 text-center">
         <p class="text-2xl font-semibold text-neutral-950">This user has not made any bookings yet.</p>
-        <p class="mt-3 text-neutral-500">Bookings will appear here once the user starts using ServiceHub.</p>
+        <p class="mt-3 text-neutral-500">Bookings will appear here once the user starts using Digital Cafe Online.</p>
     </section>
 @else
     <section class="mt-8 grid gap-6 xl:grid-cols-3">
@@ -78,7 +78,7 @@
                         <img src="{{ $cover->url() }}" alt="{{ $service->name }}" loading="lazy" class="h-full w-full object-cover">
                     @else
                         <div class="flex h-full w-full items-center justify-center bg-neutral-100 px-6 text-center">
-                            <span class="text-xs font-semibold uppercase tracking-[0.2em] text-neutral-400">ServiceHub</span>
+                            <span class="text-xs font-semibold uppercase tracking-[0.2em] text-neutral-400">Digital Cafe Online</span>
                         </div>
                     @endif
                 </div>
@@ -88,7 +88,7 @@
                             <h2 class="text-2xl font-semibold tracking-tight text-neutral-950">{{ $service?->name ?? 'Deleted service' }}</h2>
                             <p class="mt-2 line-clamp-2 text-sm leading-6 text-neutral-600">{{ $service?->description ?? 'Service details are unavailable.' }}</p>
                         </div>
-                        <p class="shrink-0 text-sm font-semibold text-neutral-950">RM {{ number_format($service?->price ?? 0, 2) }}</p>
+                        <p class="shrink-0 text-sm font-semibold text-neutral-950">{{ $booking->total_amount !== null ? '₹'.number_format((float) $booking->total_amount, 2) : 'Charge pending confirmation' }}</p>
                     </div>
 
                     <dl class="mt-6 grid gap-3 border-y border-neutral-200 py-5 text-sm sm:grid-cols-2">

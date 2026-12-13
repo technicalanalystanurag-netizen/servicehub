@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 675" role="img" aria-labelledby="title">
+  <title id="title">Employment and resume assistance illustration</title>
+  <rect width="900" height="675" rx="40" fill="#eff4f7"/>
+  <circle cx="734" cy="140" r="88" fill="#f4d3bb"/>
+  <rect x="152" y="180" width="426" height="286" rx="28" fill="#fff" stroke="#20334d" stroke-width="14"/>
+  <rect x="190" y="220" width="350" height="186" rx="14" fill="#dbe8f0"/>
+  <circle cx="275" cy="285" r="32" fill="#ed9562"/>
+  <path d="M232 370c10-38 28-57 43-57s33 19 43 57M345 267h150M345 315h135M345 363h118" stroke="#20334d" stroke-width="14" stroke-linecap="round"/>
+  <path d="M110 498h510l-47 57H157z" fill="#20334d"/>
+  <rect x="630" y="275" width="150" height="205" rx="16" fill="#fff" stroke="#20334d" stroke-width="12"/>
+  <path d="M661 323h90M661 366h90M661 409h72" stroke="#8b98a8" stroke-width="12" stroke-linecap="round"/>
+</svg>

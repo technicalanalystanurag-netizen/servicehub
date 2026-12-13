@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 675" role="img" aria-labelledby="title">
+  <title id="title">Public benefit portal assistance illustration</title>
+  <rect width="900" height="675" rx="40" fill="#f0f5ef"/>
+  <circle cx="700" cy="145" r="98" fill="#e9c6a9"/>
+  <rect x="165" y="170" width="570" height="340" rx="28" fill="#fff" stroke="#263b4a" stroke-width="14"/>
+  <rect x="212" y="215" width="475" height="72" rx="18" fill="#dcebe1"/>
+  <circle cx="258" cy="251" r="18" fill="#e58c56"/>
+  <path d="M300 250h170" stroke="#607b6a" stroke-width="15" stroke-linecap="round"/>
+  <rect x="215" y="322" width="195" height="142" rx="18" fill="#f4d6c1"/>
+  <path d="M263 419c12-40 32-59 52-59s40 19 52 59" fill="#263b4a"/>
+  <circle cx="315" cy="345" r="31" fill="#e58c56"/>
+  <path d="M458 350h218M458 402h181M458 454h198" stroke="#8a9b91" stroke-width="15" stroke-linecap="round"/>
+</svg>

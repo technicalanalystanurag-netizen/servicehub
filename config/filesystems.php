@@ -60,6 +60,22 @@ return [
             'report' => false,
         ],
 
+        'documents' => [
+            'driver' => 'local',
+            'root' => storage_path('app/documents'),
+            'serve' => false,
+            'throw' => true,
+            'report' => true,
+        ],
+
+        'documents_encrypted' => [
+            'driver' => 'local',
+            'root' => storage_path('app/documents_encrypted'),
+            'serve' => false,
+            'throw' => true,
+            'report' => true,
+        ],
+
     ],
 
     /*

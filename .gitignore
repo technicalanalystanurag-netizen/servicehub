@@ -16,8 +16,16 @@
 /public/build
 /public/hot
 /public/storage
+/.auth
+/database/e2e.sqlite
+/database/e2e-catalog.sqlite
+/.firecrawl/
+/playwright-report
+/test-results
 /storage/*.key
 /storage/pail
+/storage/qa/
+/storage/qa-e2e-*/
 /vendor
 Homestead.json
 Homestead.yaml

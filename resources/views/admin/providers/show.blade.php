@@ -51,7 +51,10 @@
                     <div class="p-5">
                         <h3 class="text-xl font-semibold tracking-tight text-neutral-950">{{ $service->name }}</h3>
                         <p class="mt-2 line-clamp-2 text-sm leading-6 text-neutral-600">{{ $service->description }}</p>
-                        <p class="mt-4 text-sm font-semibold text-neutral-950">RM {{ number_format($service->price, 2) }} · {{ $service->duration }} min</p>
+                        <p class="mt-4 text-sm font-semibold text-neutral-950">
+                            {{ $service->hasApprovedCafeCharge() ? '₹'.number_format((float) $service->cafe_service_charge, 2) : 'Cafe charge pending admin approval' }}
+                            · {{ $service->duration }} min
+                        </p>
                     </div>
                 </article>
             @endforeach

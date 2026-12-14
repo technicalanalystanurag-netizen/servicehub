@@ -47,14 +47,16 @@ class QuotationController extends Controller
         $service = $serviceId ? Service::find($serviceId) : $booking->service;
 
         // Business rule: Government fee and tax must use officially verified values
-        // from the Service model, or be explicitly labeled as variable/pending.
+        // from the Service model. Reject mismatches instead of just noting them.
         if ($service->hasVerifiedGovernmentFee() && abs((float) $validated['government_fee'] - (float) $service->government_fee) > 0.009) {
-            $validated['processing_notes'] = trim((string) ($validated['processing_notes'] ?? ''))
-                ."\nNOTE: Government fee (?".number_format((float) $validated['government_fee'], 2).") differs from verified value (?".number_format((float) $service->government_fee, 2).") - not officially verified.";
+            return back()->withErrors([
+                'government_fee' => 'Government fee (?'.number_format((float) $validated['government_fee'], 2).') does not match the verified value (?'.number_format((float) $service->government_fee, 2).') for this service.',
+            ])->withInput();
         }
         if ($service->hasVerifiedTaxAmount() && abs((float) ($validated['tax_amount'] ?? 0) - (float) $service->tax_amount) > 0.009) {
-            $validated['processing_notes'] = trim((string) ($validated['processing_notes'] ?? ''))
-                ."\nNOTE: Tax (?".number_format((float) ($validated['tax_amount'] ?? 0), 2).") differs from verified value (?".number_format((float) $service->tax_amount, 2).") - not officially verified.";
+            return back()->withErrors([
+                'tax_amount' => 'Tax (?'.number_format((float) ($validated['tax_amount'] ?? 0), 2).') does not match the verified value (?'.number_format((float) $service->tax_amount, 2).') for this service.',
+            ])->withInput();
         }
 
         // Government fee must never automatically become Digital Cafe revenue.

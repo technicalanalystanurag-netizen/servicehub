@@ -77,6 +77,7 @@ class SettlementController extends Controller
             ->where('payment_status', 'paid')
             ->where('status', 'completed')
             ->whereDoesntHave('settlementItems') // not yet settled
+            ->with('quotation') // eager-load quotation to avoid N+1 queries
             ->get();
 
         if ($eligibleBookings->isEmpty()) {
@@ -185,7 +186,7 @@ class SettlementController extends Controller
             return $settlement;
         });
 
-        return redirect()->route('settlements.show', $settlement)
+        return redirect()->route('admin.settlements.show', $settlement)
             ->with('success', 'Settlement batch '.$settlement->reference_number.' created and pending approval.');
     }
 

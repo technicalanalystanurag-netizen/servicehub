@@ -5,8 +5,7 @@ namespace App\Services;
 use Cashfree\Cashfree;
 use Cashfree\Model\CreateOrderRequest;
 use Cashfree\Model\CreateOrderRequestOrderMeta;
-use Cashfree\Model\PayOrderRequest;
-use Cashfree\Model\PayOrderRequestPaymentMethod;
+use Cashfree\Model\CustomerDetails;
 use Cashfree\PGWebhookEvent;
 use Exception;
 use Illuminate\Support\Facades\Log;
@@ -70,16 +69,19 @@ class CashfreeService
                 }
             }
 
+            // SDK v6 takes a CustomerDetails object; the old flat
+            // setCustomerId()/setCustomerPhone() setters do not exist.
+            $customerDetails = new CustomerDetails([
+                'customer_id' => $orderData['customer_id'],
+                'customer_phone' => $orderData['customer_phone'],
+                'customer_email' => $orderData['customer_email'] ?? null,
+            ]);
+
             $createOrderRequest = new CreateOrderRequest;
             $createOrderRequest->setOrderId($orderData['order_id']);
             $createOrderRequest->setOrderAmount($orderData['order_amount']);
             $createOrderRequest->setOrderCurrency($orderData['order_currency'] ?? 'INR');
-            $createOrderRequest->setCustomerId($orderData['customer_id']);
-            $createOrderRequest->setCustomerPhone($orderData['customer_phone']);
-
-            if (! empty($orderData['customer_email'])) {
-                $createOrderRequest->setCustomerEmail($orderData['customer_email']);
-            }
+            $createOrderRequest->setCustomerDetails($customerDetails);
 
             if ($orderMeta) {
                 $createOrderRequest->setOrderMeta($orderMeta);
@@ -124,58 +126,21 @@ class CashfreeService
      */
     public function initiatePayment(array $paymentData): array
     {
-        try {
-            $payOrderRequest = new PayOrderRequest;
-            $payOrderRequest->setOrderId($paymentData['order_id']);
+        // Cashfree's current flow does not return a hosted payment link from the
+        // server. The browser opens the hosted checkout with the payment session
+        // id and the Cashfree JS SDK (see the quotation view). This method only
+        // returns the session information the browser needs.
+        $sessionId = $paymentData['payment_session_id'] ?? null;
 
-            $paymentMethod = new PayOrderRequestPaymentMethod;
-            // Configure payment method based on type
-            if (! empty($paymentData['payment_method']['type'])) {
-                $paymentMethod->setType($paymentData['payment_method']['type']);
-            }
-            if (! empty($paymentData['payment_method']['upi'])) {
-                $paymentMethod->setUpi($paymentData['payment_method']['upi']);
-            }
-            if (! empty($paymentData['payment_method']['card'])) {
-                $paymentMethod->setCard($paymentData['payment_method']['card']);
-            }
-            if (! empty($paymentData['payment_method']['netbanking'])) {
-                $paymentMethod->setNetbanking($paymentData['payment_method']['netbanking']);
-            }
-            if (! empty($paymentData['payment_method']['wallet'])) {
-                $paymentMethod->setWallet($paymentData['payment_method']['wallet']);
-            }
-
-            $payOrderRequest->setPaymentMethod($paymentMethod);
-
-            // Add customer details if provided
-            if (! empty($paymentData['customer_details'])) {
-                $payOrderRequest->setCustomerDetails($paymentData['customer_details']);
-            }
-
-            $response = $this->cashfree->PGPayOrder($payOrderRequest);
-            $data = $response[0];
-
-            Log::info('Cashfree payment initiated', [
-                'order_id' => $paymentData['order_id'],
-                'payment_id' => $data->getCfPaymentId() ?? $data->getPaymentId(),
-                'payment_status' => $data->getPaymentStatus(),
-            ]);
-
-            return [
-                'payment_id' => $data->getCfPaymentId() ?? $data->getPaymentId(),
-                'payment_status' => $data->getPaymentStatus(),
-                'payment_link' => $data->getPaymentLink(),
-                'bank_ref' => $data->getBankRef(),
-            ];
-
-        } catch (Exception $e) {
-            Log::error('Cashfree payment initiation failed', [
-                'order_id' => $paymentData['order_id'] ?? 'unknown',
-                'error' => $e->getMessage(),
-            ]);
-            throw $e;
+        if (! $sessionId) {
+            throw new Exception('A payment_session_id is required to open the Cashfree checkout.');
         }
+
+        return [
+            'payment_session_id' => $sessionId,
+            'payment_status' => 'PENDING',
+            'payment_link' => null,
+        ];
     }
 
     /**
@@ -188,12 +153,12 @@ class CashfreeService
             $data = $response[0];
 
             return [
-                'payment_id' => $data->getCfPaymentId() ?? $data->getPaymentId(),
+                'payment_id' => $data->getCfPaymentId(),
                 'order_id' => $data->getOrderId(),
                 'payment_status' => $data->getPaymentStatus(),
                 'payment_amount' => $data->getPaymentAmount(),
                 'payment_time' => $data->getPaymentTime(),
-                'bank_ref' => $data->getBankRef(),
+                'bank_ref' => $data->getBankReference(),
                 'payment_method' => $data->getPaymentMethod(),
             ];
         } catch (Exception $e) {
@@ -218,12 +183,12 @@ class CashfreeService
             $payments = [];
             foreach ($data as $payment) {
                 $payments[] = [
-                    'payment_id' => $payment->getCfPaymentId() ?? $payment->getPaymentId(),
+                    'payment_id' => $payment->getCfPaymentId(),
                     'order_id' => $payment->getOrderId(),
                     'payment_status' => $payment->getPaymentStatus(),
                     'payment_amount' => $payment->getPaymentAmount(),
                     'payment_time' => $payment->getPaymentTime(),
-                    'bank_ref' => $payment->getBankRef(),
+                    'bank_ref' => $payment->getBankReference(),
                     'payment_method' => $payment->getPaymentMethod(),
                 ];
             }

@@ -144,7 +144,7 @@ Route::middleware('admin')->group(function () {
     Route::get('/admin/refunds/{refund}', [RefundController::class, 'show'])->name('admin.refunds.show');
 
     // Admin settlement desk
-    Route::prefix('admin/settlements')->name('settlements.')->group(function () {
+    Route::prefix('admin/settlements')->name('admin.settlements.')->group(function () {
         Route::get('/', [SettlementController::class, 'index'])->name('index');
         Route::post('/calculate', [SettlementController::class, 'calculate'])->name('calculate');
         Route::get('/{settlement}', [SettlementController::class, 'show'])->name('show');

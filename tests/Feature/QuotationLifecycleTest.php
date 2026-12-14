@@ -6,6 +6,7 @@ use App\Models\Booking;
 use App\Models\BusinessLedgerEntry;
 use App\Models\PaymentTransaction;
 use App\Models\Quotation;
+use App\Models\Service;
 use App\Models\User;
 use App\Services\CashfreeService;
 use Cashfree\PGWebhookEvent;
@@ -30,8 +31,17 @@ class QuotationLifecycleTest extends TestCase
 
     private function makeBooking(User $customer): Booking
     {
+        // Manual-quotation services do not get the automatic accepted quotation
+        // that fixed-price bookings receive, so the admin quotation flow is
+        // exercised end to end here.
+        $service = Service::factory()->create([
+            'pricing_type' => 'manual_quote',
+            'request_mode' => 'manual_quote',
+        ]);
+
         return Booking::factory()->create([
             'user_id' => $customer->id,
+            'service_id' => $service->id,
             'customer_email' => $customer->email,
             'status' => 'pending',
             'payment_status' => 'pending_review',

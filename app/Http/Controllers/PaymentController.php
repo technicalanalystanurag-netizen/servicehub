@@ -20,6 +20,8 @@ use Illuminate\Support\Str;
 
 class PaymentController extends Controller
 {
+    public const AMOUNT_TOLERANCE = 0.009;
+
     public function __construct(
         protected CashfreeService $cashfreeService,
         protected ReceiptService $receiptService,
@@ -68,79 +70,71 @@ class PaymentController extends Controller
             ], 400);
         }
 
+        // Create Cashfree order
+        $orderData = [
+            'order_id' => $booking->tracking_code,
+            'order_amount' => $amount,
+            'order_currency' => 'INR',
+            'customer_id' => 'cust_'.($booking->user_id ?? 'guest_'.Str::random(8)),
+            'customer_phone' => $booking->whatsapp_number,
+            'customer_email' => $booking->user?->email ?? null,
+            'return_url' => route('bookings.payment.return', ['booking' => $booking]),
+            'notify_url' => route('payment.webhook'),
+            'order_meta' => [
+                'payment_methods' => ['upi', 'card', 'netbanking', 'wallet'],
+            ],
+        ];
+
         try {
-            DB::beginTransaction();
+            // Create the gateway order and the local payment record atomically.
+            // DB::transaction rolls back for both exceptions and PHP errors, so a
+            // failure can never leave the connection inside a stale transaction.
+            [$cashfreeOrder, $paymentTransaction] = DB::transaction(function () use ($booking, $quotation, $amount, $orderData): array {
+                $cashfreeOrder = $this->cashfreeService->createOrder($orderData);
 
-            // Create Cashfree order
-            $orderData = [
-                'order_id' => $booking->tracking_code,
-                'order_amount' => $amount,
-                'order_currency' => 'INR',
-                'customer_id' => 'cust_'.($booking->user_id ?? 'guest_'.Str::random(8)),
-                'customer_phone' => $booking->whatsapp_number,
-                'customer_email' => $booking->user?->email ?? null,
-                'return_url' => route('bookings.payment.return', ['booking' => $booking]),
-                'notify_url' => route('payment.webhook'),
-                'order_meta' => [
-                    'payment_methods' => ['upi', 'card', 'netbanking', 'wallet'],
-                ],
-            ];
+                // Create payment transaction record linked to quotation
+                $idempotencyKey = (new PaymentTransaction)->generateIdempotencyKey();
+                $paymentTransaction = PaymentTransaction::create([
+                    'booking_id' => $booking->id,
+                    'quotation_id' => $quotation->id,
+                    'customer_id' => $booking->user_id,
+                    'gateway_order_id' => $cashfreeOrder['cf_order_id'],
+                    'amount' => $amount,
+                    'currency' => 'INR',
+                    'status' => PaymentTransaction::STATUS_PENDING,
+                    'idempotency_key' => $idempotencyKey,
+                ]);
 
-            $cashfreeOrder = $this->cashfreeService->createOrder($orderData);
+                // Update booking with Cashfree order ID
+                // Payment state lives in payment_status; the booking workflow status
+                // must not receive gateway values.
+                $booking->update([
+                    'cashfree_order_id' => $cashfreeOrder['cf_order_id'],
+                    'payment_session_id' => $cashfreeOrder['payment_session_id'],
+                    'payment_status' => 'pending',
+                ]);
 
-            // Create payment transaction record linked to quotation
-            $idempotencyKey = (new PaymentTransaction)->generateIdempotencyKey();
-            $paymentTransaction = PaymentTransaction::create([
-                'booking_id' => $booking->id,
-                'quotation_id' => $quotation->id,
-                'customer_id' => $booking->user_id,
-                'gateway_order_id' => $cashfreeOrder['cf_order_id'],
-                'amount' => $amount,
-                'currency' => 'INR',
-                'status' => PaymentTransaction::STATUS_PENDING,
-                'idempotency_key' => $idempotencyKey,
-            ]);
+                $this->recordBookingStatusHistory($booking, 'payment_pending', 'payment_pending', 'system', null, 'System', 'Payment initiated for quotation '.$quotation->reference_number);
 
-            // Update booking with Cashfree order ID
-            // Payment state lives in payment_status; the booking workflow status
-            // must not receive gateway values.
-            $booking->update([
-                'cashfree_order_id' => $cashfreeOrder['cf_order_id'],
-                'payment_session_id' => $cashfreeOrder['payment_session_id'],
-                'payment_status' => 'pending',
-            ]);
+                return [$cashfreeOrder, $paymentTransaction];
+            });
 
-            $this->recordBookingStatusHistory($booking, 'payment_pending', 'payment_pending', 'system', null, 'System', 'Payment initiated for quotation '.$quotation->reference_number);
-
-            DB::commit();
-
-            // Initiate payment to get payment link
+            // The browser opens the Cashfree hosted checkout with this session id.
             $paymentResult = $this->cashfreeService->initiatePayment([
-                'order_id' => $cashfreeOrder['cf_order_id'],
-                'payment_method' => [
-                    'type' => 'upi',
-                ],
-                'customer_details' => [
-                    'customer_id' => $orderData['customer_id'],
-                    'customer_phone' => $orderData['customer_phone'],
-                    'customer_email' => $orderData['customer_email'],
-                ],
+                'payment_session_id' => $cashfreeOrder['payment_session_id'],
             ]);
 
             return response()->json([
                 'success' => true,
                 'payment_link' => $paymentResult['payment_link'] ?? null,
                 'payment_session_id' => $cashfreeOrder['payment_session_id'],
+                'cashfree_mode' => config('services.cashfree.environment') === 'production' ? 'production' : 'sandbox',
                 'cf_order_id' => $cashfreeOrder['cf_order_id'],
                 'payment_transaction_id' => $paymentTransaction->id,
                 'message' => 'Payment initiated. Redirecting to payment gateway...',
             ]);
 
-        } catch (\Exception $e) {
-            if (DB::transactionLevel() > 0) {
-                DB::rollBack();
-            }
-
+        } catch (\Throwable $e) {
             Log::error('Payment initiation failed', [
                 'booking_id' => $booking->id,
                 'tracking_code' => $booking->tracking_code,
@@ -567,75 +561,87 @@ class PaymentController extends Controller
             );
 
             // Business ledger entries (govt fee never becomes revenue)
-            $govtFee = $quotation ? (float) $quotation->government_fee : 0;
-            $cafeCharge = $quotation ? (float) $quotation->cafe_service_charge : (float) $lockedBooking->total_amount;
-            $tax = $quotation ? (float) $quotation->tax_amount : 0;
-            $total = (float) $lockedBooking->total_amount;
-
-            BusinessLedgerEntry::create([
-                'entry_type' => BusinessLedgerEntry::TYPE_CUSTOMER_PAYMENT,
-                'booking_id' => $lockedBooking->id,
-                'quotation_id' => $quotation?->id,
-                'customer_id' => $lockedBooking->user_id,
-                'amount' => $total,
-                'currency' => 'INR',
-                'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
-                'description' => 'Customer payment received for booking '.$lockedBooking->tracking_code,
-                'reference' => $paymentId,
-                'recorded_at' => now(),
-                'recorded_by' => null,
-            ]);
-
-            if ($govtFee > 0) {
-                BusinessLedgerEntry::create([
-                    'entry_type' => BusinessLedgerEntry::TYPE_GOV_FEE_COLLECTED,
-                    'booking_id' => $lockedBooking->id,
-                    'quotation_id' => $quotation?->id,
-                    'customer_id' => $lockedBooking->user_id,
-                    'amount' => $govtFee,
-                    'currency' => 'INR',
-                    'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
-                    'description' => 'Government fee collected (not Digital Cafe revenue) - booking '.$lockedBooking->tracking_code,
-                    'reference' => $paymentId,
-                    'recorded_at' => now(),
-                    'recorded_by' => null,
-                ]);
-            }
-
-            if ($cafeCharge > 0) {
-                BusinessLedgerEntry::create([
-                    'entry_type' => BusinessLedgerEntry::TYPE_CAFE_REVENUE,
-                    'booking_id' => $lockedBooking->id,
-                    'quotation_id' => $quotation?->id,
-                    'customer_id' => $lockedBooking->user_id,
-                    'amount' => $cafeCharge,
-                    'currency' => 'INR',
-                    'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
-                    'description' => 'Digital Cafe service revenue - booking '.$lockedBooking->tracking_code,
-                    'reference' => $paymentId,
-                    'recorded_at' => now(),
-                    'recorded_by' => null,
-                ]);
-            }
-
-            if ($tax > 0) {
-                BusinessLedgerEntry::create([
-                    'entry_type' => BusinessLedgerEntry::TYPE_TAX_LIABILITY,
-                    'booking_id' => $lockedBooking->id,
-                    'quotation_id' => $quotation?->id,
-                    'customer_id' => $lockedBooking->user_id,
-                    'amount' => $tax,
-                    'currency' => 'INR',
-                    'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
-                    'description' => 'Tax liability - booking '.$lockedBooking->tracking_code,
-                    'reference' => $paymentId,
-                    'recorded_at' => now(),
-                    'recorded_by' => null,
-                ]);
-            }
+            $this->recordLedgerEntries($lockedBooking, $quotation, (float) $lockedBooking->total_amount, $paymentId);
 
             $this->receiptService->generateAndStoreReceipt($lockedBooking);
         });
+    }
+
+    /**
+     * Record business ledger entries for a payment (govt fee, cafe revenue, tax).
+     * Government fee is never recorded as Digital Cafe revenue.
+     */
+    protected function recordLedgerEntries(
+        Booking $booking,
+        ?Quotation $quotation,
+        float $totalAmount,
+        string $reference
+    ): void {
+        $govtFee = $quotation ? (float) $quotation->government_fee : 0;
+        $cafeCharge = $quotation ? (float) $quotation->cafe_service_charge : (float) $booking->total_amount;
+        $tax = $quotation ? (float) $quotation->tax_amount : 0;
+
+        BusinessLedgerEntry::create([
+            'entry_type' => BusinessLedgerEntry::TYPE_CUSTOMER_PAYMENT,
+            'booking_id' => $booking->id,
+            'quotation_id' => $quotation?->id,
+            'customer_id' => $booking->user_id,
+            'amount' => $totalAmount,
+            'currency' => 'INR',
+            'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+            'description' => 'Customer payment received for booking '.$booking->tracking_code,
+            'reference' => $reference,
+            'recorded_at' => now(),
+            'recorded_by' => null,
+        ]);
+
+        if ($govtFee > 0) {
+            BusinessLedgerEntry::create([
+                'entry_type' => BusinessLedgerEntry::TYPE_GOV_FEE_COLLECTED,
+                'booking_id' => $booking->id,
+                'quotation_id' => $quotation?->id,
+                'customer_id' => $booking->user_id,
+                'amount' => $govtFee,
+                'currency' => 'INR',
+                'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+                'description' => 'Government fee collected (not Digital Cafe revenue) - booking '.$booking->tracking_code,
+                'reference' => $reference,
+                'recorded_at' => now(),
+                'recorded_by' => null,
+            ]);
+        }
+
+        if ($cafeCharge > 0) {
+            BusinessLedgerEntry::create([
+                'entry_type' => BusinessLedgerEntry::TYPE_CAFE_REVENUE,
+                'booking_id' => $booking->id,
+                'quotation_id' => $quotation?->id,
+                'customer_id' => $booking->user_id,
+                'amount' => $cafeCharge,
+                'currency' => 'INR',
+                'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+                'description' => 'Digital Cafe service revenue - booking '.$booking->tracking_code,
+                'reference' => $reference,
+                'recorded_at' => now(),
+                'recorded_by' => null,
+            ]);
+        }
+
+        if ($tax > 0) {
+            BusinessLedgerEntry::create([
+                'entry_type' => BusinessLedgerEntry::TYPE_TAX_LIABILITY,
+                'booking_id' => $booking->id,
+                'quotation_id' => $quotation?->id,
+                'customer_id' => $booking->user_id,
+                'amount' => $tax,
+                'currency' => 'INR',
+                'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+                'description' => 'Tax liability - booking '.$booking->tracking_code,
+                'reference' => $reference,
+                'recorded_at' => now(),
+                'recorded_by' => null,
+            ]);
+        }
     }
 
     /**
@@ -688,72 +694,7 @@ class PaymentController extends Controller
             );
 
             // Business ledger entries (govt fee never becomes revenue)
-            $govtFee = $quotation ? (float) $quotation->government_fee : 0;
-            $cafeCharge = $quotation ? (float) $quotation->cafe_service_charge : 0;
-            $tax = $quotation ? (float) $quotation->tax_amount : 0;
-            $total = 0.00; // Zero amount payment
-
-            BusinessLedgerEntry::create([
-                'entry_type' => BusinessLedgerEntry::TYPE_CUSTOMER_PAYMENT,
-                'booking_id' => $lockedBooking->id,
-                'quotation_id' => $quotation?->id,
-                'customer_id' => $lockedBooking->user_id,
-                'amount' => $total,
-                'currency' => 'INR',
-                'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
-                'description' => 'Zero-amount payment for fixed-price service - booking '.$lockedBooking->tracking_code,
-                'reference' => 'zero_amount_'.$lockedBooking->tracking_code,
-                'recorded_at' => now(),
-                'recorded_by' => null,
-            ]);
-
-            if ($govtFee > 0) {
-                BusinessLedgerEntry::create([
-                    'entry_type' => BusinessLedgerEntry::TYPE_GOV_FEE_COLLECTED,
-                    'booking_id' => $lockedBooking->id,
-                    'quotation_id' => $quotation?->id,
-                    'customer_id' => $lockedBooking->user_id,
-                    'amount' => $govtFee,
-                    'currency' => 'INR',
-                    'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
-                    'description' => 'Government fee collected (not Digital Cafe revenue) - booking '.$lockedBooking->tracking_code,
-                    'reference' => 'zero_amount_'.$lockedBooking->tracking_code,
-                    'recorded_at' => now(),
-                    'recorded_by' => null,
-                ]);
-            }
-
-            if ($cafeCharge > 0) {
-                BusinessLedgerEntry::create([
-                    'entry_type' => BusinessLedgerEntry::TYPE_CAFE_REVENUE,
-                    'booking_id' => $lockedBooking->id,
-                    'quotation_id' => $quotation?->id,
-                    'customer_id' => $lockedBooking->user_id,
-                    'amount' => $cafeCharge,
-                    'currency' => 'INR',
-                    'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
-                    'description' => 'Digital Cafe service revenue - booking '.$lockedBooking->tracking_code,
-                    'reference' => 'zero_amount_'.$lockedBooking->tracking_code,
-                    'recorded_at' => now(),
-                    'recorded_by' => null,
-                ]);
-            }
-
-            if ($tax > 0) {
-                BusinessLedgerEntry::create([
-                    'entry_type' => BusinessLedgerEntry::TYPE_TAX_LIABILITY,
-                    'booking_id' => $lockedBooking->id,
-                    'quotation_id' => $quotation?->id,
-                    'customer_id' => $lockedBooking->user_id,
-                    'amount' => $tax,
-                    'currency' => 'INR',
-                    'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
-                    'description' => 'Tax liability - booking '.$lockedBooking->tracking_code,
-                    'reference' => 'zero_amount_'.$lockedBooking->tracking_code,
-                    'recorded_at' => now(),
-                    'recorded_by' => null,
-                ]);
-            }
+            $this->recordLedgerEntries($lockedBooking, $quotation, 0.00, 'zero_amount_'.$lockedBooking->tracking_code);
 
             $this->receiptService->generateAndStoreReceipt($lockedBooking);
 
@@ -779,7 +720,7 @@ class PaymentController extends Controller
      */
     protected function amountMatchesBooking(Booking $booking, mixed $amount, ?string $currency): bool
     {
-        if ($amount !== null && abs((float) $amount - (float) $booking->total_amount) > 0.009) {
+        if ($amount !== null && abs((float) $amount - (float) $booking->total_amount) > self::AMOUNT_TOLERANCE) {
             return false;
         }
 

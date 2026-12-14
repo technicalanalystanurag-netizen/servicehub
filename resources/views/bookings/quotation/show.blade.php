@@ -174,8 +174,12 @@
                             return { ok: response.ok, data: data };
                         });
                     }).then(function (result) {
-                        if (result.ok && result.data.payment_link) {
-                            window.location.href = result.data.payment_link;
+                        if (result.ok && (result.data.payment_session_id || result.data.payment_link)) {
+                            openCheckout(result.data, function (message) {
+                                errorBox.textContent = message;
+                                errorBox.classList.remove('hidden');
+                                button.disabled = false;
+                            });
                             return;
                         }
                         errorBox.textContent = result.data.error || 'Payment could not be started. Please try again.';
@@ -187,6 +191,39 @@
                         button.disabled = false;
                     });
                 });
+
+                // Cashfree's current integration opens the hosted checkout in the
+                // browser with the payment session id and the Cashfree JS SDK.
+                function openCheckout(data, onError) {
+                    if (data.payment_link) {
+                        window.location.href = data.payment_link;
+                        return;
+                    }
+                    if (!data.payment_session_id) {
+                        onError('Payment could not be started. Please try again.');
+                        return;
+                    }
+                    loadCashfreeSdk(function () {
+                        window.Cashfree({ mode: data.cashfree_mode || 'sandbox' }).checkout({
+                            paymentSessionId: data.payment_session_id,
+                            redirectTarget: '_self'
+                        });
+                    }, function () {
+                        onError('The payment gateway could not be loaded. Check your connection and try again.');
+                    });
+                }
+
+                function loadCashfreeSdk(onLoad, onError) {
+                    if (window.Cashfree) {
+                        onLoad();
+                        return;
+                    }
+                    var script = document.createElement('script');
+                    script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
+                    script.onload = onLoad;
+                    script.onerror = onError;
+                    document.head.appendChild(script);
+                }
             })();
         </script>
         @endif

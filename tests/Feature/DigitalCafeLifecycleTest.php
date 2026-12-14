@@ -56,7 +56,8 @@ class DigitalCafeLifecycleTest extends TestCase
             'tax_amount' => 10.00,
             'tax_source_url' => 'https://example.gov/tax',
             'tax_verified_at' => now(),
-            'request_mode' => 'standard',
+            'request_mode' => 'manual_quote',
+            'pricing_type' => 'manual_quote',
         ], $overrides));
     }
 
@@ -68,7 +69,8 @@ class DigitalCafeLifecycleTest extends TestCase
     {
         Storage::fake('public');
         $customer = $this->customer();
-        $service = $this->service();
+        // The standard /bookings endpoint only accepts fixed-price services.
+        $service = $this->service(['request_mode' => 'standard', 'pricing_type' => 'fixed']);
 
         $response = $this->actingAs($customer)
             ->post('/bookings', [

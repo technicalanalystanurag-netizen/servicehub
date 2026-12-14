@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Models\Booking;
+use App\Models\ContactSubmission;
 use App\Models\Operator;
 use App\Models\OperatorBooking;
 use App\Models\Service;
@@ -724,5 +725,98 @@ class AdminWorkspaceController extends Controller
                 'action' => 'Archived bookings cannot be modified.',
             ]);
         }
+    }
+
+    /**
+     * List all contact form submissions for admin.
+     */
+    public function contactSubmissions(Request $request): View
+    {
+        $filters = [
+            'q' => trim((string) $request->query('q')),
+            'status' => (string) $request->query('status'),
+            'topic' => (string) $request->query('topic'),
+            'sort' => (string) $request->query('sort', 'newest'),
+        ];
+
+        $query = ContactSubmission::query()
+            ->when($filters['q'] !== '', function ($builder) use ($filters) {
+                $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $filters['q']).'%';
+                $builder->where(function ($inner) use ($like) {
+                    $inner->where('name', 'like', $like)
+                        ->orWhere('email', 'like', $like)
+                        ->orWhere('mobile', 'like', $like)
+                        ->orWhere('message', 'like', $like);
+                });
+            })
+            ->when($filters['status'] !== '', fn ($builder, $status) => $builder->where('status', $status))
+            ->when($filters['topic'] !== '', fn ($builder, $topic) => $builder->where('topic', $topic));
+
+        match ($filters['sort']) {
+            'oldest' => $query->oldest(),
+            'name_asc' => $query->orderBy('name'),
+            'name_desc' => $query->orderByDesc('name'),
+            default => $query->latest(),
+        };
+
+        $submissions = $query->paginate(15)->withQueryString();
+
+        $stats = [
+            'total' => ContactSubmission::count(),
+            'new' => ContactSubmission::new()->count(),
+            'read' => ContactSubmission::read()->count(),
+            'replied' => ContactSubmission::replied()->count(),
+            'closed' => ContactSubmission::closed()->count(),
+        ];
+
+        $topics = [
+            'competitive_exam' => 'Competitive Exam Form',
+            'college_admission' => 'College/University Admission',
+            'scholarship' => 'Scholarship Application',
+            'certificate_passport' => 'Government Certificate / Passport',
+            'status_query' => 'Application Status Query',
+            'general' => 'General Inquiry',
+        ];
+
+        return view('admin.contact-submissions.index', compact('submissions', 'stats', 'filters', 'topics'));
+    }
+
+    /**
+     * Show a single contact submission.
+     */
+    public function contactSubmissionShow(ContactSubmission $submission): View
+    {
+        $submission->load('replier');
+
+        $topics = [
+            'competitive_exam' => 'Competitive Exam Form',
+            'college_admission' => 'College/University Admission',
+            'scholarship' => 'Scholarship Application',
+            'certificate_passport' => 'Government Certificate / Passport',
+            'status_query' => 'Application Status Query',
+            'general' => 'General Inquiry',
+        ];
+
+        return view('admin.contact-submissions.show', compact('submission', 'topics'));
+    }
+
+    /**
+     * Update contact submission status.
+     */
+    public function contactSubmissionStatus(Request $request, ContactSubmission $submission): RedirectResponse
+    {
+        $validated = $request->validate([
+            'status' => ['required', Rule::in(['new', 'read', 'replied', 'closed'])],
+            'admin_response' => ['nullable', 'string', 'max:5000'],
+        ]);
+
+        $submission->update([
+            'status' => $validated['status'],
+            'admin_response' => $validated['admin_response'] ?? null,
+            'replied_at' => in_array($validated['status'], ['replied', 'closed'], true) ? now() : null,
+            'replied_by' => auth()->id(),
+        ]);
+
+        return back()->with('success', 'Contact submission status updated successfully.');
     }
 }

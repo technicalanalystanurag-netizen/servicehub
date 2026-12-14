@@ -1,0 +1,40 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('contact_submissions', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('mobile');
+            $table->string('email');
+            $table->string('topic');
+            $table->text('message');
+            $table->string('status')->default('new'); // new, read, replied, closed
+            $table->string('admin_response')->nullable();
+            $table->timestamp('replied_at')->nullable();
+            $table->foreignId('replied_by')->nullable()->constrained('users');
+            $table->timestamps();
+
+            $table->index('status');
+            $table->index('created_at');
+            $table->index('email');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('contact_submissions');
+    }
+};

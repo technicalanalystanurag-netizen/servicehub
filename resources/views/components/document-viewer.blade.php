@@ -64,8 +64,7 @@
                         id="doc-image-{{ $document->id ?? 'preview' }}"
                         src="{{ $document->url ?? route('documents.stream', ['encrypted_path' => $document->file_path]) }}"
                         alt="{{ $document->original_name }}"
-                        class="doc-image max-w-full max-h-[70vh] object-contain"
-                        style="transform-origin: center center;"
+                        class="doc-image max-w-full max-h-[70vh] object-contain origin-center"
                     >
                 </div>
             @else
@@ -108,7 +107,7 @@
                 </div>
             </div>
             
-            <div class="flex-1 overflow-auto flex items-center justify-center p-4 relative" style="background: radial-gradient(ellipse at center, #1a1a2e 0%, #000 100%);">
+            <div class="flex-1 overflow-auto flex items-center justify-center p-4 relative bg-[radial-gradient(ellipse_at_center,#1a1a2e_0%,#000_100%)]">
                 @if(str_contains($document->mime_type ?? '', 'pdf'))
                     <iframe 
                         src="{{ $document->url ?? route('documents.stream', ['encrypted_path' => $document->file_path]) }}#toolbar=1&navpanes=1&scrollbar=1"
@@ -121,14 +120,13 @@
                         id="fs-image-{{ $document->id ?? 'preview' }}"
                         src="{{ $document->url ?? route('documents.stream', ['encrypted_path' => $document->file_path]) }}"
                         alt="{{ $document->original_name }}"
-                        class="max-w-full max-h-full object-contain"
-                        style="transform-origin: center center;"
+                        class="max-w-full max-h-full object-contain origin-center"
                     >
                 @else
                     <div class="text-center text-white/50">
                         <i data-lucide="file" class="w-16 h-16 mx-auto mb-4 opacity-50"></i>
                         <p>Preview not available in fullscreen</p>
-                        <a href="{{ $document->url ?? route('documents.download', ['encrypted_path' => $document->file_path]) }}" class="mt-4 inline-flex items-center gap-2 text-saas-orange-text underline">
+                        <a href="{{ $document->url ?? route('documents.download', ['encrypted_path' => $document->file_path]) }}" class="mt-4 inline-flex items-center gap-2 text-saas-orange underline underline-offset-2">
                             <i data-lucide="download" class="w-4 h-4"></i> Download file
                         </a>
                     </div>

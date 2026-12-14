@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 const database = process.env.DB_DATABASE
   ? (isAbsolute(process.env.DB_DATABASE) ? resolve(process.env.DB_DATABASE) : resolve(process.env.DB_DATABASE))
@@ -40,6 +40,20 @@ if (cleanupDatabase) {
 
 mkdirSync(dirname(database), { recursive: true });
 mkdirSync(storageRoot, { recursive: true });
+
+// Laravel expects its runtime directories to exist when the QA app boots.
+// Each E2E run gets a fresh storage root, so create required paths explicitly.
+for (const relativePath of [
+  'app/private',
+  'app/public',
+  'framework/cache/data',
+  'framework/sessions',
+  'framework/views',
+  'logs',
+]) {
+  mkdirSync(join(storageRoot, relativePath), { recursive: true });
+}
+
 closeSync(openSync(database, 'a'));
 
 const environment = {

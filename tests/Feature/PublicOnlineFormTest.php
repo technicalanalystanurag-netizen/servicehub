@@ -22,6 +22,45 @@ class PublicOnlineFormTest extends TestCase
     }
 
     #[Test]
+    public function guest_cannot_open_or_submit_a_service_application(): void
+    {
+        $service = Service::factory()->create(['is_active' => true]);
+
+        $this->get(route('services.apply', $service))
+            ->assertRedirect(route('login'));
+
+        $this->post(route('services.apply.store', $service), [
+            'customer_name' => 'Guest Applicant',
+            'whatsapp_number' => '0000000000',
+            'booking_date' => now()->addDay()->toDateString(),
+            'booking_time' => '10:00',
+        ])->assertRedirect(route('login'));
+
+        $this->assertDatabaseCount('bookings', 0);
+    }
+
+    #[Test]
+    public function unverified_customer_cannot_open_or_submit_a_service_application(): void
+    {
+        $user = User::factory()->create(['email_verified_at' => null]);
+        $this->actingAs($user);
+        $service = Service::factory()->create(['is_active' => true]);
+
+        $this->get(route('services.apply', $service))
+            ->assertRedirect(route('verification.notice'))
+            ->assertSessionHas('warning');
+
+        $this->post(route('services.apply.store', $service), [
+            'customer_name' => 'Unverified Applicant',
+            'whatsapp_number' => '0000000001',
+            'booking_date' => now()->addDay()->toDateString(),
+            'booking_time' => '10:00',
+        ])->assertRedirect(route('verification.notice'));
+
+        $this->assertDatabaseCount('bookings', 0);
+    }
+
+    #[Test]
     public function customer_can_submit_service_request(): void
     {
         $user = $this->createVerifiedUser();

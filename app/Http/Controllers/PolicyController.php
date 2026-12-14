@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\ContactSubmissionNotification;
 use App\Models\Booking;
+use App\Models\ContactSubmission;
+use App\Models\User;
 use App\Services\DocumentService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 class PolicyController extends Controller
@@ -95,7 +99,7 @@ class PolicyController extends Controller
             return back()->withErrors(['contact' => 'The contact form is disabled in this isolated QA environment.']);
         }
 
-        $request->validate([
+        $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'mobile' => ['required', 'string', 'max:20'],
             'email' => ['required', 'email', 'max:255'],
@@ -103,10 +107,57 @@ class PolicyController extends Controller
             'message' => ['required', 'string', 'max:5000'],
         ]);
 
-        // In production, this would send an email/create a support ticket
-        // For now, log it
-        Log::info('Contact form submission', $request->only(['name', 'mobile', 'email', 'topic', 'message']));
+        // Store the contact submission in database
+        $submission = ContactSubmission::create([
+            'name' => $validated['name'],
+            'mobile' => $validated['mobile'],
+            'email' => $validated['email'],
+            'topic' => $validated['topic'],
+            'message' => $validated['message'],
+            'status' => 'new',
+        ]);
+
+        // Send email notification to admin
+        $adminEmail = $this->getAdminEmail();
+        if (! empty($adminEmail)) {
+            try {
+                Mail::to($adminEmail)->send(new ContactSubmissionNotification($submission, $adminEmail));
+                Log::info('Contact submission email sent to admin', [
+                    'submission_id' => $submission->id,
+                    'admin_email' => $adminEmail,
+                ]);
+            } catch (\Exception $e) {
+                Log::error('Failed to send contact submission email to admin', [
+                    'submission_id' => $submission->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        Log::info('Contact form submission stored', [
+            'submission_id' => $submission->id,
+            'name' => $validated['name'],
+            'email' => $validated['email'],
+            'topic' => $validated['topic'],
+        ]);
 
         return back()->with('success', 'Your message has been sent to our desk. We\'ll respond within 24 hours.');
+    }
+
+    /**
+     * Get the configured admin notification email.
+     */
+    private function getAdminEmail(): string
+    {
+        $configured = config('services.admin_notifications.email');
+
+        if (! empty($configured)) {
+            return $configured;
+        }
+
+        // Fall back to first admin user's email
+        $admin = User::where('role', 'admin')->first();
+
+        return $admin?->email ?? '';
     }
 }

@@ -1,15 +1,17 @@
 import { expect, test } from './fixtures';
 import { readQaBookingState } from './helpers/qa-database';
-import { sampleImageUpload, sampleUpload, tomorrow, uniqueEmail, uniquePhone } from './helpers/test-data';
+import { SEEDED_CUSTOMER, sampleImageUpload, sampleUpload, tomorrow, uniqueEmail, uniquePhone } from './helpers/test-data';
 
 test.setTimeout(180_000);
 
-test('guest submits a service request with a document and tracks it @smoke', async ({
+test('verified customer submits a service request with a document and tracks it @smoke', async ({
   page,
   catalogPage,
   applyPage,
   trackPage,
+  loginPage,
 }) => {
+  await loginPage.login(SEEDED_CUSTOMER.email, SEEDED_CUSTOMER.password);
   const applicant = {
     name: 'E2E Test Applicant',
     phone: uniquePhone(),
@@ -75,7 +77,9 @@ test('application form blocks submission when required fields are empty', async 
   page,
   catalogPage,
   applyPage,
+  loginPage,
 }) => {
+  await loginPage.login(SEEDED_CUSTOMER.email, SEEDED_CUSTOMER.password);
   await catalogPage.goto();
   await catalogPage.openFirstService();
 
@@ -92,7 +96,9 @@ test('all requested service forms accept synthetic requests through the UI', asy
   catalogPage,
   applyPage,
   trackPage,
+  loginPage,
 }) => {
+  await loginPage.login(SEEDED_CUSTOMER.email, SEEDED_CUSTOMER.password);
   const services = [
     { slug: 'qa-pan-card', name: 'PAN Card Assistance' },
     { slug: 'qa-voter-id', name: 'Voter ID Assistance' },

@@ -45,12 +45,16 @@ Route::get('/services', [PublicServiceController::class, 'index'])->name('servic
 Route::get('/services/categories/{category:slug}', [PublicServiceController::class, 'category'])->name('services.category');
 Route::get('/services/categories/{category:slug}/hub', [PublicServiceController::class, 'categoryHub'])->name('services.category-hub');
 Route::get('/services/{service:slug}', [PublicServiceController::class, 'show'])->name('services.show');
-Route::get('/services/{service}/apply', [PublicServiceController::class, 'apply'])
-    ->name('services.apply')
-    ->middleware('throttle:20,1');
-Route::post('/services/{service}/apply', [PublicServiceController::class, 'store'])
-    ->name('services.apply.store')
-    ->middleware('throttle:5,1');
+
+// Application forms and document uploads require a signed-in customer with a verified email.
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('/services/{service}/apply', [PublicServiceController::class, 'apply'])
+        ->name('services.apply')
+        ->middleware('throttle:20,1');
+    Route::post('/services/{service}/apply', [PublicServiceController::class, 'store'])
+        ->name('services.apply.store')
+        ->middleware('throttle:5,1');
+});
 
 // Individual service pages (cafe-style - each posts to online_form)
 Route::get('/pancard', [PublicServiceController::class, 'pancard'])->name('services.pancard');
@@ -270,6 +274,13 @@ Route::middleware('auth')->group(function () {
             Route::patch('/bookings/{booking}/assign', [AdminOperatorController::class, 'assignTask'])->name('bookings.assign');
             Route::get('/documents/{document}', [AdminOperatorController::class, 'inspectDocument'])->name('documents.inspect');
             Route::patch('/documents/{document}/verify', [AdminOperatorController::class, 'verifyDocument'])->name('documents.verify');
+        });
+
+        // Admin contact submissions
+        Route::prefix('contact-submissions')->name('contact-submissions.')->group(function () {
+            Route::get('/', [AdminWorkspaceController::class, 'contactSubmissions'])->name('index');
+            Route::get('/{submission}', [AdminWorkspaceController::class, 'contactSubmissionShow'])->name('show');
+            Route::patch('/{submission}/status', [AdminWorkspaceController::class, 'contactSubmissionStatus'])->name('status');
         });
     });
 });

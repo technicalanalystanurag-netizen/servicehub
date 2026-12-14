@@ -212,23 +212,4 @@
     }
 }
 
-/* Horizontal scroll strips: use Tailwind utilities in markup ([scrollbar-width:none] [&::-webkit-scrollbar]:hidden). */
-
-/* ============================================================
-   SERVICE CARD GRID — responsive auto-fill
-   ============================================================ */
-.service-grid {
-    display: grid;
-    gap: 1.5rem;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
-}
-
-@media (min-width: 1280px) {
-    .service-grid { grid-template-columns: repeat(4, 1fr); }
-}
-@media (min-width: 1024px) and (max-width: 1279px) {
-    .service-grid { grid-template-columns: repeat(3, 1fr); }
-}
-@media (min-width: 640px) and (max-width: 1023px) {
-    .service-grid { grid-template-columns: repeat(2, 1fr); }
-}
+/* Scroll strips / service grids: Tailwind utilities in markup. */

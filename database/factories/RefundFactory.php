@@ -16,7 +16,7 @@ class RefundFactory extends Factory
             'booking_id' => Booking::factory(),
             'refund_amount' => fake()->randomFloat(2, 10, 500),
             'reason' => 'customer_request',
-            'status' => 'pending',
+            'status' => 'requested',
             'customer_notes' => fake()->sentence(),
         ];
     }

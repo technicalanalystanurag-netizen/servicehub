@@ -28,7 +28,7 @@
             </div>
             <div class="bg-white p-5 rounded-xl border border-saas-border shadow-sm">
                 <p class="text-xs font-bold uppercase tracking-widest text-saas-orange-text">Operator Payable Balance</p>
-                <p class="text-2xl font-bold text-saas-navy tabular-nums">?{{ number_format((float) $stats['operator_payable_balance'], 2) }}</p>
+                <p class="text-2xl font-bold text-saas-navy tabular-nums">₹{{ number_format((float) $stats['operator_payable_balance'], 2) }}</p>
             </div>
         </div>
 
@@ -78,7 +78,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach($settlements as $settlement)
+                    @forelse($settlements as $settlement)
                     <tr>
                         <td class="px-4 py-3 text-saas-navy font-mono">{{ $settlement->reference_number }}</td>
                         <td class="px-4 py-3 text-saas-slate">{{ $settlement->operator?->name }}</td>
@@ -94,9 +94,9 @@
                                 {{ ucfirst(str_replace('_', ' ', $settlement->status)) }}
                             </span>
                         </td>
-                        <td class="px-4 py-3 text-right text-saas-navy tabular-nums">?{{ number_format((float) $settlement->operator_payable, 2) }}</td>
-                        <td class="px-4 py-3 text-right text-saas-navy tabular-nums">?{{ number_format((float) $settlement->company_share, 2) }}</td>
-                        <td class="px-4 py-3 text-right text-saas-navy tabular-nums">?{{ number_format((float) $settlement->net_collection, 2) }}</td>
+                        <td class="px-4 py-3 text-right text-saas-navy tabular-nums">₹{{ number_format((float) $settlement->operator_payable, 2) }}</td>
+                        <td class="px-4 py-3 text-right text-saas-navy tabular-nums">₹{{ number_format((float) $settlement->company_share, 2) }}</td>
+                        <td class="px-4 py-3 text-right text-saas-navy tabular-nums">₹{{ number_format((float) $settlement->net_collection, 2) }}</td>
                         <td class="px-4 py-3 text-saas-slate">{{ $settlement->created_at?->format('d M Y, H:i') }}</td>
                         <td class="px-4 py-3 text-right">
                             <a href="{{ route('admin.settlements.show', $settlement) }}" class="text-sm font-semibold text-saas-orange-text hover:underline">View</a>
@@ -106,7 +106,7 @@
                     <tr>
                         <td colspan="8" class="px-4 py-8 text-center text-saas-slate">No settlement batches yet.</td>
                     </tr>
-                    @endforeach
+                    @endforelse
                 </tbody>
             </table>
             {{ $settlements->links() }}

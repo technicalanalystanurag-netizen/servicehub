@@ -47,7 +47,7 @@ class Refund extends Model
 
     public function scopePending($query)
     {
-        return $query->where('status', 'pending');
+        return $query->where('status', 'requested');
     }
 
     public function scopeApproved($query)
@@ -57,11 +57,11 @@ class Refund extends Model
 
     public function scopeCompleted($query)
     {
-        return $query->where('status', 'completed');
+        return $query->where('status', 'refunded');
     }
 
     public function scopePendingOrApproved($query)
     {
-        return $query->whereIn('status', ['pending', 'approved', 'processing']);
+        return $query->whereIn('status', ['requested', 'approved', 'processing']);
     }
 }

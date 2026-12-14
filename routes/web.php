@@ -138,8 +138,9 @@ Route::middleware('admin')->group(function () {
     // Admin views all refunds
     Route::get('/admin/refunds', [RefundController::class, 'adminIndex'])->name('admin.refunds.index');
     Route::get('/admin/refunds/stats', [RefundController::class, 'stats'])->name('admin.refunds.stats');
-    // Admin approves/rejects refund
+    // Admin approves/processes/rejects refund
     Route::patch('/admin/refunds/{refund}/approve', [RefundController::class, 'approve'])->name('admin.refunds.approve');
+    Route::patch('/admin/refunds/{refund}/process', [RefundController::class, 'process'])->name('admin.refunds.process');
     Route::patch('/admin/refunds/{refund}/reject', [RefundController::class, 'reject'])->name('admin.refunds.reject');
     Route::get('/admin/refunds/{refund}', [RefundController::class, 'show'])->name('admin.refunds.show');
 

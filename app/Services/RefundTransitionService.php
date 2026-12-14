@@ -81,7 +81,7 @@ class RefundTransitionService
 
     public function __construct(
         protected AuditLogger $audit,
-        protected RefundService $refundService
+        protected BookingNotificationService $notificationService
     ) {}
 
     public function canTransition(Refund $refund, string $toStatus, ?User $actor = null, ?string $reason = null): bool

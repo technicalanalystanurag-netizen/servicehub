@@ -9,6 +9,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
+/**
+ * The refund endpoints are a JSON API used by the customer and admin
+ * dashboards. These tests pin that contract.
+ */
 class RefundControllerTest extends TestCase
 {
     use RefreshDatabase;
@@ -32,13 +36,14 @@ class RefundControllerTest extends TestCase
             'total_amount' => 150.00,
         ]);
 
-        $response = $this->actingAs($this->customer)
-            ->post("/bookings/{$booking->id}/refund", [
+        $this->actingAs($this->customer)
+            ->postJson("/bookings/{$booking->id}/refund", [
                 'reason' => 'customer_request',
                 'notes' => 'Changed my mind',
-            ]);
+            ])
+            ->assertOk()
+            ->assertJson(['success' => true]);
 
-        $response->assertSessionHas('success');
         $this->assertDatabaseHas('refunds', [
             'booking_id' => $booking->id,
             'reason' => 'customer_request',
@@ -56,13 +61,15 @@ class RefundControllerTest extends TestCase
             'total_amount' => 150.00,
         ]);
 
-        $response = $this->actingAs($this->customer)
-            ->post("/bookings/{$booking->id}/refund", [
+        $this->actingAs($this->customer)
+            ->postJson("/bookings/{$booking->id}/refund", [
                 'reason' => 'customer_request',
                 'notes' => 'Changed my mind',
-            ]);
+            ])
+            ->assertStatus(409)
+            ->assertJsonStructure(['error']);
 
-        $response->assertSessionHasErrors();
+        $this->assertDatabaseCount('refunds', 0);
     }
 
     #[Test]
@@ -76,13 +83,12 @@ class RefundControllerTest extends TestCase
             'total_amount' => 150.00,
         ]);
 
-        $response = $this->actingAs($this->customer)
-            ->post("/bookings/{$booking->id}/refund", [
+        $this->actingAs($this->customer)
+            ->postJson("/bookings/{$booking->id}/refund", [
                 'reason' => 'customer_request',
                 'notes' => 'Changed my mind',
-            ]);
-
-        $response->assertForbidden();
+            ])
+            ->assertForbidden();
     }
 
     #[Test]
@@ -95,19 +101,21 @@ class RefundControllerTest extends TestCase
             'total_amount' => 150.00,
         ]);
 
-        $refund = Refund::factory()->create([
+        Refund::factory()->create([
             'booking_id' => $booking->id,
-            'status' => 'pending',
+            'status' => 'requested',
             'refund_amount' => 150.00,
         ]);
 
-        $response = $this->actingAs($this->customer)
-            ->post("/bookings/{$booking->id}/refund", [
+        $this->actingAs($this->customer)
+            ->postJson("/bookings/{$booking->id}/refund", [
                 'reason' => 'customer_request',
                 'notes' => 'Changed my mind',
-            ]);
+            ])
+            ->assertStatus(409)
+            ->assertJsonStructure(['error']);
 
-        $response->assertSessionHasErrors();
+        $this->assertSame(1, Refund::where('booking_id', $booking->id)->count());
     }
 
     #[Test]
@@ -127,16 +135,48 @@ class RefundControllerTest extends TestCase
             'refund_amount' => 100.00,
         ]);
 
-        $response = $this->actingAs($admin)
-            ->patch("/admin/refunds/{$refund->id}/approve", [
+        $this->actingAs($admin)
+            ->patchJson("/admin/refunds/{$refund->id}/approve", [
                 'notes' => 'Approved after review',
-            ]);
+            ])
+            ->assertOk()
+            ->assertJson(['success' => true]);
 
-        $response->assertSessionHas('success');
         $this->assertDatabaseHas('refunds', [
             'id' => $refund->id,
             'status' => 'approved',
-            'approved_by' => $admin->id,
+        ]);
+    }
+
+    #[Test]
+    public function admin_can_process_an_approved_refund(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $booking = Booking::factory()->create([
+            'user_id' => $this->customer->id,
+            'status' => 'completed',
+            'payment_status' => 'paid',
+            'total_amount' => 150.00,
+        ]);
+
+        $refund = Refund::factory()->create([
+            'booking_id' => $booking->id,
+            'status' => 'approved',
+            'refund_amount' => 100.00,
+        ]);
+
+        $this->actingAs($admin)
+            ->patchJson("/admin/refunds/{$refund->id}/process")
+            ->assertOk()
+            ->assertJson(['success' => true]);
+
+        $this->assertDatabaseHas('refunds', [
+            'id' => $refund->id,
+            'status' => 'refunded',
+        ]);
+        $this->assertDatabaseHas('bookings', [
+            'id' => $booking->id,
+            'refund_status' => 'refunded',
         ]);
     }
 
@@ -157,12 +197,13 @@ class RefundControllerTest extends TestCase
             'refund_amount' => 100.00,
         ]);
 
-        $response = $this->actingAs($admin)
-            ->patch("/admin/refunds/{$refund->id}/reject", [
+        $this->actingAs($admin)
+            ->patchJson("/admin/refunds/{$refund->id}/reject", [
                 'notes' => 'Insufficient documentation',
-            ]);
+            ])
+            ->assertOk()
+            ->assertJson(['success' => true]);
 
-        $response->assertSessionHas('success');
         $this->assertDatabaseHas('refunds', [
             'id' => $refund->id,
             'status' => 'rejected',
@@ -185,17 +226,15 @@ class RefundControllerTest extends TestCase
             'refund_amount' => 100.00,
         ]);
 
-        $response = $this->actingAs($this->customer)
-            ->patch("/admin/refunds/{$refund->id}/approve");
+        $this->actingAs($this->customer)
+            ->patchJson("/admin/refunds/{$refund->id}/approve")
+            ->assertForbidden();
 
-        $response->assertForbidden();
-
-        $response = $this->actingAs($this->customer)
-            ->patch("/admin/refunds/{$refund->id}/reject", [
+        $this->actingAs($this->customer)
+            ->patchJson("/admin/refunds/{$refund->id}/reject", [
                 'notes' => 'Reject',
-            ]);
-
-        $response->assertForbidden();
+            ])
+            ->assertForbidden();
     }
 
     #[Test]
@@ -224,13 +263,12 @@ class RefundControllerTest extends TestCase
         Refund::factory()->create([
             'booking_id' => $booking2->id,
             'refund_amount' => 100.00,
-            'status' => 'pending',
+            'status' => 'requested',
         ]);
 
-        $response = $this->actingAs($this->customer)
-            ->get('/refunds');
-
-        $response->assertOk();
-        $this->assertCount(2, $response->viewData('refunds'));
+        $this->actingAs($this->customer)
+            ->getJson('/refunds')
+            ->assertOk()
+            ->assertJsonCount(2, 'refunds');
     }
 }

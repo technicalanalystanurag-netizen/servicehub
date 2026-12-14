@@ -6,8 +6,7 @@ use App\Models\Booking;
 use App\Models\Refund;
 use App\Models\User;
 use App\Services\AuditLogger;
-use App\Services\CashfreeService;
-use App\Services\RefundService;
+use App\Services\BookingNotificationService;
 use App\Services\RefundTransitionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
@@ -27,7 +26,7 @@ class RefundTransitionServiceTest extends TestCase
     {
         parent::setUp();
 
-        $this->service = new RefundTransitionService(new AuditLogger, new RefundService(new CashfreeService));
+        $this->service = new RefundTransitionService(new AuditLogger, new BookingNotificationService);
         $this->admin = User::factory()->create(['role' => 'admin']);
         $this->customer = User::factory()->create(['role' => 'customer']);
     }

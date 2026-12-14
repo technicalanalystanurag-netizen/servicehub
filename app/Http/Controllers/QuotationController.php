@@ -16,6 +16,8 @@ use Illuminate\Support\Facades\DB;
 
 class QuotationController extends Controller
 {
+    public const FEE_COMPARISON_TOLERANCE = 0.009;
+
     public function __construct(
         protected AuditLogger $audit,
         protected BookingNotificationService $notificationService
@@ -48,12 +50,12 @@ class QuotationController extends Controller
 
         // Business rule: Government fee and tax must use officially verified values
         // from the Service model. Reject mismatches instead of just noting them.
-        if ($service->hasVerifiedGovernmentFee() && abs((float) $validated['government_fee'] - (float) $service->government_fee) > 0.009) {
+        if ($service->hasVerifiedGovernmentFee() && abs((float) $validated['government_fee'] - (float) $service->government_fee) > self::FEE_COMPARISON_TOLERANCE) {
             return back()->withErrors([
                 'government_fee' => 'Government fee (?'.number_format((float) $validated['government_fee'], 2).') does not match the verified value (?'.number_format((float) $service->government_fee, 2).') for this service.',
             ])->withInput();
         }
-        if ($service->hasVerifiedTaxAmount() && abs((float) ($validated['tax_amount'] ?? 0) - (float) $service->tax_amount) > 0.009) {
+        if ($service->hasVerifiedTaxAmount() && abs((float) ($validated['tax_amount'] ?? 0) - (float) $service->tax_amount) > self::FEE_COMPARISON_TOLERANCE) {
             return back()->withErrors([
                 'tax_amount' => 'Tax (?'.number_format((float) ($validated['tax_amount'] ?? 0), 2).') does not match the verified value (?'.number_format((float) $service->tax_amount, 2).') for this service.',
             ])->withInput();

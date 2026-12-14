@@ -131,6 +131,28 @@ class RefundController extends Controller
     }
 
     /**
+     * Admin processes an approved refund (gateway or manual payout).
+     */
+    public function process(Request $request, Refund $refund): JsonResponse
+    {
+        if (! auth()->user()?->isAdmin()) {
+            return response()->json(['error' => 'Unauthorized'], 403);
+        }
+
+        try {
+            $refund = $this->refundService->processRefund($refund->id, auth()->id());
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Refund processed successfully',
+                'refund' => $this->refundService->getRefundDetails($refund->id),
+            ]);
+        } catch (\Exception $e) {
+            return response()->json(['error' => $e->getMessage()], 409);
+        }
+    }
+
+    /**
      * Admin rejects a refund
      */
     public function reject(Request $request, Refund $refund): JsonResponse

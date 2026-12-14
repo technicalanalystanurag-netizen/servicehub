@@ -300,15 +300,18 @@ class ServiceController extends Controller
             'research_verified_at' => $validated['research_verified_at'] ?? null,
             'is_active' => $request->boolean('is_active'),
             'is_featured' => $request->boolean('is_featured'),
-            'pricing_type' => $validated['pricing_type'] ?? null,
+            // These enum columns are NOT NULL with a database default. Keep the
+            // existing value when the form does not submit them, otherwise the
+            // update fails with a constraint violation.
+            'pricing_type' => $validated['pricing_type'] ?? $service?->pricing_type ?? 'fixed',
             'tax_jurisdiction' => $validated['tax_jurisdiction'] ?? null,
-            'tax_treatment_type' => $validated['tax_treatment_type'] ?? null,
+            'tax_treatment_type' => $validated['tax_treatment_type'] ?? $service?->tax_treatment_type ?? 'not_applicable',
             'tax_rate' => $validated['tax_rate'] ?? null,
             'tax_effective_date' => $validated['tax_effective_date'] ?? null,
             'discount_eligible' => $request->boolean('discount_eligible'),
-            'operator_earning_rule' => $validated['operator_earning_rule'] ?? null,
-            'operator_earning_value' => $validated['operator_earning_value'] ?? null,
-            'refund_policy' => $validated['refund_policy'] ?? null,
+            'operator_earning_rule' => $validated['operator_earning_rule'] ?? $service?->operator_earning_rule ?? 'percentage_of_cafe_charge',
+            'operator_earning_value' => $validated['operator_earning_value'] ?? $service?->operator_earning_value,
+            'refund_policy' => $validated['refund_policy'] ?? $service?->refund_policy ?? 'full_before_assignment',
             'sla_hours' => $validated['sla_hours'] ?? null,
             'response_deadline_hours' => $validated['response_deadline_hours'] ?? null,
             'processing_deadline_hours' => $validated['processing_deadline_hours'] ?? null,

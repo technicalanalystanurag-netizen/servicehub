@@ -114,6 +114,9 @@ class RefundService
                 'Refund moved to under review'
             );
 
+            // Reload to get updated status before next transition
+            $refund = $refund->fresh();
+
             $this->refundTransitionService->transition(
                 $refund,
                 'approved',
@@ -124,21 +127,6 @@ class RefundService
 
             // Reload refund after transitions
             $refund = $refund->fresh();
-
-            // If payment was made via Cashfree, initiate refund via Cashfree
-            if ($refund->booking->payment_id && $refund->booking->cashfree_order_id) {
-                $this->processCashfreeRefund($refund);
-            } else {
-                // Mark as completed for manual refunds
-                $this->refundTransitionService->transition(
-                    $refund,
-                    'refunded',
-                    $adminId ? User::find($adminId) : null,
-                    'admin',
-                    'Manual refund completed'
-                );
-                $refund = $refund->fresh();
-            }
 
             // Update booking
             $refund->booking->update([
@@ -154,6 +142,50 @@ class RefundService
 
             return $refund;
         });
+    }
+
+    /**
+     * Process an approved refund: move it through processing to refunded.
+     */
+    public function processRefund(int $refundId, ?int $adminId = null): Refund
+    {
+        $refund = Refund::with('booking')->findOrFail($refundId);
+
+        if ($refund->status !== 'approved') {
+            throw new Exception('Only an approved refund can be processed');
+        }
+
+        $actor = $adminId ? User::find($adminId) : null;
+
+        if ($refund->booking->payment_id && $refund->booking->cashfree_order_id) {
+            $this->processCashfreeRefund($refund);
+        } else {
+            // Manual payouts follow the same processing -> refunded path so the
+            // audit trail is identical to gateway refunds.
+            $this->refundTransitionService->transition(
+                $refund,
+                'processing',
+                $actor,
+                'admin',
+                'Manual refund started'
+            );
+
+            $refund = $refund->fresh();
+
+            $this->refundTransitionService->transition(
+                $refund,
+                'refunded',
+                $actor,
+                'admin',
+                'Manual refund completed'
+            );
+        }
+
+        $refund = $refund->fresh();
+
+        $refund->booking->update(['refund_status' => 'refunded']);
+
+        return $refund;
     }
 
     /**
@@ -266,26 +298,20 @@ class RefundService
             return false;
         }
 
-        // Cannot refund if already has pending/approved refund
+        // Cannot refund if already has pending/approved/refunded refund
         $existingRefund = Refund::where('booking_id', $booking->id)
-            ->whereIn('status', ['pending', 'approved', 'processing', 'completed'])
+            ->whereIn('status', ['requested', 'under_review', 'approved', 'processing', 'refunded'])
             ->exists();
 
         if ($existingRefund) {
             return false;
         }
 
-        // Can refund if payment was made but service not completed
+        // A paid booking is always eligible for a refund request. The admin
+        // still reviews the request, and the refund amount is calculated from
+        // the work progress (see calculateRefundAmount()).
         if ($booking->payment_status === 'paid') {
-            // Can refund before operator assignment or if service not started
-            if (in_array($booking->status, ['pending', 'approved', 'payment_failed'])) {
-                return true;
-            }
-
-            // Can refund if operator assigned but not started
-            if ($booking->status === 'approved') {
-                return true;
-            }
+            return true;
         }
 
         // Can refund if payment failed
@@ -392,7 +418,7 @@ class RefundService
             'refund_amount' => $refund->refund_amount,
             'reason' => $refund->reason,
             'reason_label' => self::REFUND_REASONS[$refund->reason] ?? $refund->reason,
-            'notes' => $refund->notes,
+            'notes' => $refund->customer_notes,
             'status' => $refund->status,
             'status_label' => self::REFUND_STATUS[$refund->status] ?? $refund->status,
             'requested_by' => $refund->requested_by,

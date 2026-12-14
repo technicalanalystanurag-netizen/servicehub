@@ -39,30 +39,30 @@
                 <div class="grid gap-4 sm:grid-cols-4 mb-6">
                     <div class="bg-saas-bg p-4 rounded-xl border border-saas-border">
                         <p class="text-xs font-bold uppercase tracking-widest text-saas-orange-text">Gross Service Revenue</p>
-                        <p class="text-lg font-bold text-saas-navy tabular-nums">?{{ number_format((float) $settlement->gross_service_revenue, 2) }}</p>
+                        <p class="text-lg font-bold text-saas-navy tabular-nums">₹{{ number_format((float) $settlement->gross_service_revenue, 2) }}</p>
                     </div>
                     <div class="bg-saas-bg p-4 rounded-xl border border-saas-border">
                         <p class="text-xs font-bold uppercase tracking-widest text-saas-orange-text">Operator Payable</p>
-                        <p class="text-lg font-bold text-saas-navy tabular-nums">?{{ number_format((float) $settlement->operator_payable, 2) }}</p>
+                        <p class="text-lg font-bold text-saas-navy tabular-nums">₹{{ number_format((float) $settlement->operator_payable, 2) }}</p>
                     </div>
                     <div class="bg-saas-bg p-4 rounded-xl border border-saas-border">
                         <p class="text-xs font-bold uppercase tracking-widest text-saas-orange-text">Company Share</p>
-                        <p class="text-lg font-bold text-saas-navy tabular-nums">?{{ number_format((float) $settlement->company_share, 2) }}</p>
+                        <p class="text-lg font-bold text-saas-navy tabular-nums">₹{{ number_format((float) $settlement->company_share, 2) }}</p>
                     </div>
                     <div class="bg-saas-bg p-4 rounded-xl border border-saas-border">
                         <p class="text-xs font-bold uppercase tracking-widest text-saas-orange-text">Net Collection</p>
-                        <p class="text-lg font-bold text-saas-navy tabular-nums">?{{ number_format((float) $settlement->net_collection, 2) }}</p>
+                        <p class="text-lg font-bold text-saas-navy tabular-nums">₹{{ number_format((float) $settlement->net_collection, 2) }}</p>
                     </div>
                 </div>
 
                 <div class="grid gap-4 sm:grid-cols-4">
                     <div class="bg-saas-bg p-4 rounded-xl border border-saas-border">
                         <p class="text-xs font-bold uppercase tracking-widest text-saas-orange-text">Tax Liability</p>
-                        <p class="text-lg font-bold text-saas-navy tabular-nums">?{{ number_format((float) $settlement->tax_liability, 2) }}</p>
+                        <p class="text-lg font-bold text-saas-navy tabular-nums">₹{{ number_format((float) $settlement->tax_liability, 2) }}</p>
                     </div>
                     <div class="bg-saas-bg p-4 rounded-xl border border-saas-border">
                         <p class="text-xs font-bold uppercase tracking-widest text-saas-orange-text">Gateway Fees</p>
-                        <p class="text-lg font-bold text-saas-navy tabular-nums">?{{ number_format((float) $settlement->gateway_fees, 2) }}</p>
+                        <p class="text-lg font-bold text-saas-navy tabular-nums">₹{{ number_format((float) $settlement->gateway_fees, 2) }}</p>
                     </div>
                     <div class="bg-saas-bg p-4 rounded-xl border border-saas-border">
                         <p class="text-xs font-bold uppercase tracking-widest text-saas-orange-text">Approved By</p>
@@ -109,9 +109,9 @@
                             <tr>
                                 <td class="px-4 py-3 text-saas-navy font-mono">{{ $item->booking->tracking_code }}</td>
                                 <td class="px-4 py-3 text-saas-slate">{{ $item->booking->service?->name ?? 'N/A' }}</td>
-                                <td class="px-4 py-3 text-right text-saas-navy tabular-nums">?{{ number_format((float) $item->cafe_service_charge, 2) }}</td>
-                                <td class="px-4 py-3 text-right text-saas-navy tabular-nums">?{{ number_format((float) $item->operator_earning, 2) }}</td>
-                                <td class="px-4 py-3 text-right text-saas-navy tabular-nums">?{{ number_format((float) $item->company_share, 2) }}</td>
+                                <td class="px-4 py-3 text-right text-saas-navy tabular-nums">₹{{ number_format((float) $item->cafe_service_charge, 2) }}</td>
+                                <td class="px-4 py-3 text-right text-saas-navy tabular-nums">₹{{ number_format((float) $item->operator_earning, 2) }}</td>
+                                <td class="px-4 py-3 text-right text-saas-navy tabular-nums">₹{{ number_format((float) $item->company_share, 2) }}</td>
                                 <td class="px-4 py-3 text-center text-saas-slate">{{ $item->commission_value }}%</td>
                             </tr>
                             @endforeach
@@ -119,9 +119,9 @@
                         <tfoot>
                             <tr class="bg-saas-bg font-bold border-t border-saas-border">
                                 <td class="px-4 py-3 text-right text-saas-navy" colspan="2">Totals</td>
-                                <td class="px-4 py-3 text-right text-saas-navy tabular-nums">?{{ number_format(array_sum($settlement->items->map->cafe_service_charge->all()), 2) }}</td>
-                                <td class="px-4 py-3 text-right text-saas-navy tabular-nums">?{{ number_format(array_sum($settlement->items->map->operator_earning->all()), 2) }}</td>
-                                <td class="px-4 py-3 text-right text-saas-navy tabular-nums">?{{ number_format(array_sum($settlement->items->map->company_share->all()), 2) }}</td>
+                                <td class="px-4 py-3 text-right text-saas-navy tabular-nums">₹{{ number_format(array_sum($settlement->items->map->cafe_service_charge->all()), 2) }}</td>
+                                <td class="px-4 py-3 text-right text-saas-navy tabular-nums">₹{{ number_format(array_sum($settlement->items->map->operator_earning->all()), 2) }}</td>
+                                <td class="px-4 py-3 text-right text-saas-navy tabular-nums">₹{{ number_format(array_sum($settlement->items->map->company_share->all()), 2) }}</td>
                                 <td class="px-4 py-3 text-center text-saas-slate"></td>
                             </tr>
                         </tfoot>

@@ -65,8 +65,6 @@
             <label class="text-sm font-medium text-saas-navy">Payment Receipt <span class="text-saas-orange-text">*</span></label>
 
             <x-doc-slot id="receipt" icon="🧾" label="Payment Receipt" hindi="भुगतान रसीद (JPG/PNG/PDF)" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" dashed required />
-
-            <p class="mt-2 text-sm text-saas-slate">Required. JPG, JPEG, PNG, or PDF only. Max 1 MB.</p>
             @include('partials.receipt-upload-preview', ['inputId' => 'receipt', 'submitSelector' => '[data-receipt-submit]'])
             @error('receipt')
                 <p class="mt-2 text-sm font-medium text-saas-danger">{{ $message }}</p>

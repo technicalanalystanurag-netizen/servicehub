@@ -134,6 +134,8 @@ class ServicePricingTest extends TestCase
                 'short_description' => $service->short_description,
                 'description' => $service->description,
                 'duration' => $service->duration,
+                // price is a required column on the admin update form.
+                'price' => $service->price,
                 'cafe_service_charge' => '125.00',
                 'approve_cafe_charge' => '1',
                 'government_fee' => '25.00',
@@ -163,6 +165,8 @@ class ServicePricingTest extends TestCase
                 'short_description' => $service->short_description,
                 'description' => $service->description,
                 'duration' => $service->duration,
+                // price is a required column on the admin update form.
+                'price' => $service->price,
                 'cafe_service_charge' => '125.00',
                 'approve_cafe_charge' => '1',
                 'government_fee' => '',

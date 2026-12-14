@@ -25,9 +25,9 @@ class CashfreeService
     {
         $this->clientId = config('services.cashfree.client_id');
         $this->clientSecret = config('services.cashfree.client_secret');
-        $this->environment = config('services.cashfree.environment') === 'production'
-            ? Cashfree::PRODUCTION
-            : Cashfree::SANDBOX;
+        // The Cashfree SDK exposes the environment values as instance properties
+        // (0 = sandbox, 1 = production), not as class constants.
+        $this->environment = config('services.cashfree.environment') === 'production' ? 1 : 0;
 
         $this->cashfree = new Cashfree(
             $this->environment,
@@ -36,7 +36,8 @@ class CashfreeService
             '', // XPartnerApiKey
             '', // XPartnerMerchantId
             '', // XClientSignature
-            true  // XEnableErrorAnalytics
+            false // XEnableErrorAnalytics: the SDK's analytics block is broken
+            // (undefined $env) and reports to a hardcoded Sentry DSN.
         );
     }
 

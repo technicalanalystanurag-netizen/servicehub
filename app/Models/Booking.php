@@ -7,9 +7,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOneThrough;
-use App\Models\Quotation;
-use App\Models\PaymentTransaction;
-use App\Models\BookingStatusHistory;
 use Laravel\Scout\Searchable;
 
 class Booking extends Model
@@ -23,6 +20,10 @@ class Booking extends Model
         'customer_email',
         'service_id',
         'provider_id',
+        'quotation_id',
+        'quotation_version',
+        'quotation_snapshot',
+        'payment_confirmed_at',
         'claimed_by',
         'claimed_at',
         'tracking_code',
@@ -63,6 +64,7 @@ class Booking extends Model
             'total_amount' => 'decimal:2',
             'payment_reviewed_at' => 'datetime',
             'paid_at' => 'datetime',
+            'payment_confirmed_at' => 'datetime',
             'provider_responded_at' => 'datetime',
             'claimed_at' => 'datetime',
             'proof_submitted_at' => 'datetime',
@@ -126,6 +128,11 @@ class Booking extends Model
     public function paymentTransactions(): HasMany
     {
         return $this->hasMany(PaymentTransaction::class)->orderByDesc('id');
+    }
+
+    public function settlementItems(): HasMany
+    {
+        return $this->hasMany(SettlementItem::class);
     }
 
     public function statusHistory(): HasMany

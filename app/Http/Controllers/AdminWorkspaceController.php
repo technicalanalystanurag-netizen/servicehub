@@ -4,11 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Models\Booking;
+use App\Models\BusinessLedgerEntry;
 use App\Models\ContactSubmission;
 use App\Models\Operator;
 use App\Models\OperatorBooking;
+use App\Models\Quotation;
 use App\Models\Service;
 use App\Models\ServiceCategory;
+use App\Models\SettlementBatch;
 use App\Services\AuditLogger;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Contracts\View\View;
@@ -70,6 +73,23 @@ class AdminWorkspaceController extends Controller
             )
             ->first();
 
+        // New lifecycle metrics
+        $quotationStats = Quotation::query()
+            ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS awaiting_customer', [Quotation::STATUS_SENT])
+            ->selectRaw('SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS accepted_awaiting_payment', [Quotation::STATUS_ACCEPTED])
+            ->first();
+
+        $paymentPendingCount = Booking::where('status', 'payment_pending')->count();
+        $assignedCount = Booking::where('status', 'assigned')->count();
+        $inProgressCount = Booking::where('status', 'in_progress')->count();
+        $completionReviewCount = Booking::where('status', 'completion_review')->count();
+        $completedCount = Booking::where('status', 'completed')->count();
+
+        $settlementPendingCount = SettlementBatch::pendingReview()->count();
+
+        $govtFeesCollected = (float) BusinessLedgerEntry::where('entry_type', BusinessLedgerEntry::TYPE_GOV_FEE_COLLECTED)->sum('amount');
+        $cafeRevenue = (float) BusinessLedgerEntry::where('entry_type', BusinessLedgerEntry::TYPE_CAFE_REVENUE)->sum('amount');
+
         $stats = [
             'bookings_total' => (int) $bookingStats->bookings_total,
             'active_requests' => (int) $bookingStats->active_requests,
@@ -82,7 +102,17 @@ class AdminWorkspaceController extends Controller
             'services_inactive' => (int) $serviceStats->services_inactive,
             'collected_total' => (float) $collectedStats->collected_total,
             'collected_month' => (float) $collectedStats->collected_month,
-            'govt_fees_recorded' => 0.0,
+            'govt_fees_recorded' => $govtFeesCollected,
+            // New lifecycle metrics
+            'quotations_awaiting_customer' => (int) $quotationStats->awaiting_customer,
+            'quotations_accepted_awaiting_payment' => (int) $quotationStats->accepted_awaiting_payment,
+            'payments_pending' => $paymentPendingCount,
+            'bookings_assigned' => $assignedCount,
+            'bookings_in_progress' => $inProgressCount,
+            'bookings_completion_review' => $completionReviewCount,
+            'bookings_completed' => $completedCount,
+            'settlements_pending_approval' => $settlementPendingCount,
+            'cafe_service_revenue' => $cafeRevenue,
         ];
 
         $recentRequests = Booking::with(['service', 'claimedBy', 'currentOperator'])

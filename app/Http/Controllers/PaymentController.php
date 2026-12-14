@@ -87,7 +87,7 @@ class PaymentController extends Controller
             $cashfreeOrder = $this->cashfreeService->createOrder($orderData);
 
             // Create payment transaction record linked to quotation
-            $idempotencyKey = (new PaymentTransaction())->generateIdempotencyKey();
+            $idempotencyKey = (new PaymentTransaction)->generateIdempotencyKey();
             $paymentTransaction = PaymentTransaction::create([
                 'booking_id' => $booking->id,
                 'quotation_id' => $quotation->id,
@@ -100,13 +100,15 @@ class PaymentController extends Controller
             ]);
 
             // Update booking with Cashfree order ID
+            // Payment state lives in payment_status; the booking workflow status
+            // must not receive gateway values.
             $booking->update([
                 'cashfree_order_id' => $cashfreeOrder['cf_order_id'],
                 'payment_session_id' => $cashfreeOrder['payment_session_id'],
-                'status' => 'payment_pending',
+                'payment_status' => 'pending',
             ]);
 
-            $this->recordBookingStatusHistory($booking, 'quotation_accepted', 'payment_pending', 'system', null, 'System', 'Payment initiated for quotation '.$quotation->reference_number);
+            $this->recordBookingStatusHistory($booking, 'payment_pending', 'payment_pending', 'system', null, 'System', 'Payment initiated for quotation '.$quotation->reference_number);
 
             DB::commit();
 
@@ -333,7 +335,7 @@ class PaymentController extends Controller
         $booking->update(['payment_status' => 'failed']);
 
         $this->recordBookingStatusHistory(
-            $booking, $booking->status, 'payment_failed', 'system', null, 'System',
+            $booking, 'payment_pending', 'payment_failed', 'system', null, 'System',
             'Payment failed for booking '.$booking->tracking_code
         );
 
@@ -496,14 +498,20 @@ class PaymentController extends Controller
                 'payment_status' => 'paid',
                 'payment_id' => $paymentId,
                 'paid_at' => now(),
-                'status' => 'paid',
                 'payment_confirmed_at' => now(),
             ]);
 
-            // Update payment transaction
+            // Update payment transaction. The pending transaction is created before
+            // the gateway returns a payment id, so match on the payment id first and
+            // fall back to the latest pending transaction for this booking.
             $txn = PaymentTransaction::where('booking_id', $lockedBooking->id)
                 ->where('gateway_payment_id', $paymentId)
-                ->first();
+                ->first()
+                ?? PaymentTransaction::where('booking_id', $lockedBooking->id)
+                    ->where('status', PaymentTransaction::STATUS_PENDING)
+                    ->orderByDesc('id')
+                    ->first();
+
             if ($txn) {
                 $txn->update([
                     'status' => PaymentTransaction::STATUS_SUCCESS,

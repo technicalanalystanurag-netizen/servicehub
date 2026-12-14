@@ -1,4 +1,6 @@
-<x-layout>
+@extends('layouts.app')
+
+@section('content')
     <section class="max-w-4xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
         <!-- Breadcrumbs -->
         <nav class="mb-6 flex items-center gap-2 text-xs text-saas-slate">
@@ -33,7 +35,11 @@
                             <button type="submit" class="btn-primary px-6 py-2.5 text-sm">Send to Customer</button>
                         </form>
                         @elseif($quotation->status === 'sent')
-                        <button class="btn-outline px-6 py-2.5 text-sm" onclick="location.href='{{ route('admin.quotations.update', $quotation) }}'">Revise</button>
+                        <form method="POST" action="{{ route('admin.quotations.update', $quotation) }}" class="inline">
+                            @csrf
+                            @method('PUT')
+                            <button type="submit" class="btn-outline px-6 py-2.5 text-sm">Revise</button>
+                        </form>
                         @endif
                     </div>
                 </div>
@@ -53,30 +59,30 @@
                         </div>
 
                         <div>
-                            <label class="form-label">Government Fee (?)</label>
+                            <label class="form-label">Government Fee (₹)</label>
                             <input type="number" step="0.01" name="government_fee" value="{{ old('government_fee', $quotation->government_fee) }}" class="form-input {{ $errors->has('government_fee') ? 'form-input-error' : '' }}" required placeholder="0.00">
                             <p class="form-hint">Stored separately - never becomes Digital Cafe revenue.</p>
                             @error('government_fee') <p class="form-error">{{ $message }}</p> @enderror
                         </div>
 
                         <div>
-                            <label class="form-label">Digital Cafe Service Charge (?)</label>
+                            <label class="form-label">Digital Cafe Service Charge (₹)</label>
                             <input type="number" step="0.01" name="cafe_service_charge" value="{{ old('cafe_service_charge', $quotation->cafe_service_charge) }}" class="form-input {{ $errors->has('cafe_service_charge') ? 'form-input-error' : '' }}" required placeholder="0.00">
                             @error('cafe_service_charge') <p class="form-error">{{ $message }}</p> @enderror
                         </div>
 
                         <div>
-                            <label class="form-label">Additional Charges (?)</label>
+                            <label class="form-label">Additional Charges (₹)</label>
                             <input type="number" step="0.01" name="additional_charges" value="{{ old('additional_charges', $quotation->additional_charges) }}" class="form-input" placeholder="0.00">
                         </div>
 
                         <div>
-                            <label class="form-label">Tax Amount (?)</label>
+                            <label class="form-label">Tax Amount (₹)</label>
                             <input type="number" step="0.01" name="tax_amount" value="{{ old('tax_amount', $quotation->tax_amount) }}" class="form-input" placeholder="0.00">
                         </div>
 
                         <div>
-                            <label class="form-label">Discount (?)</label>
+                            <label class="form-label">Discount (₹)</label>
                             <input type="number" step="0.01" name="discount_amount" value="{{ old('discount_amount', $quotation->discount_amount) }}" class="form-input" placeholder="0.00">
                         </div>
 
@@ -112,15 +118,15 @@
                         <tbody>
                             <tr>
                                 <td class="text-saas-slate py-2">Government Fee</td>
-                                <td class="text-right text-saas-navy tabular-nums py-2">?{{ number_format((float) $quotation->government_fee, 2) }}</td>
+                                <td class="text-right text-saas-navy tabular-nums py-2">₹{{ number_format((float) $quotation->government_fee, 2) }}</td>
                             </tr>
                             <tr>
                                 <td class="text-saas-slate py-2">Digital Cafe Service Charge</td>
-                                <td class="text-right text-saas-navy tabular-nums py-2">?{{ number_format((float) $quotation->cafe_service_charge, 2) }}</td>
+                                <td class="text-right text-saas-navy tabular-nums py-2">₹{{ number_format((float) $quotation->cafe_service_charge, 2) }}</td>
                             </tr>
                             <tr>
                                 <td class="text-saas-slate py-2">Total Payable</td>
-                                <td class="text-right font-bold text-saas-navy tabular-nums py-2">?{{ number_format((float) $quotation->total_payable, 2) }}</td>
+                                <td class="text-right font-bold text-saas-navy tabular-nums py-2">₹{{ number_format((float) $quotation->total_payable, 2) }}</td>
                             </tr>
                         </tbody>
                     </table>
@@ -152,7 +158,7 @@
                             <td class="px-4 py-3 text-saas-navy font-mono">{{ $rev->reference_number }}</td>
                             <td class="px-4 py-3 text-saas-slate">v{{ $rev->version }}</td>
                             <td class="px-4 py-3 text-saas-slate">{{ ucfirst(str_replace('_', ' ', $rev->status)) }}</td>
-                            <td class="px-4 py-3 text-right text-saas-navy tabular-nums">?{{ number_format((float) $rev->total_payable, 2) }}</td>
+                            <td class="px-4 py-3 text-right text-saas-navy tabular-nums">₹{{ number_format((float) $rev->total_payable, 2) }}</td>
                             <td class="px-4 py-3 text-saas-slate">{{ $rev->creator?->name ?? 'Admin' }}</td>
                             <td class="px-4 py-3 text-saas-slate">{{ $rev->created_at?->format('d M Y, H:i') }}</td>
                         </tr>
@@ -164,4 +170,4 @@
         </div>
         @endif
     </section>
-</x-layout>
+@endsection

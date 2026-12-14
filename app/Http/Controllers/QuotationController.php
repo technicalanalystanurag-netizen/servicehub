@@ -3,21 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\Booking;
-use App\Models\BusinessLedgerEntry;
-use App\Models\Operator;
-use App\Models\PaymentTransaction;
+use App\Models\BookingStatusHistory;
 use App\Models\Quotation;
 use App\Models\QuotationItem;
-use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\BookingNotificationService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 class QuotationController extends Controller
 {
@@ -64,7 +58,7 @@ class QuotationController extends Controller
 
         $quotation = DB::transaction(function () use ($booking, $validated, $govtFee, $cafeCharge, $additional, $tax, $discount, $totalPayable, $nextVersion): Quotation {
             $quotation = Quotation::create([
-                'reference_number' => (new Quotation())->generateReference(),
+                'reference_number' => (new Quotation)->generateReference(),
                 'booking_id' => $booking->id,
                 'customer_id' => $booking->user_id,
                 'service_id' => $validated['service_id'] ?? $booking->service_id,
@@ -203,7 +197,7 @@ class QuotationController extends Controller
             $quotation->update(['status' => Quotation::STATUS_REVISED]);
 
             $newQuotation = Quotation::create([
-                'reference_number' => (new Quotation())->generateReference(),
+                'reference_number' => (new Quotation)->generateReference(),
                 'booking_id' => $quotation->booking_id,
                 'customer_id' => $quotation->customer_id,
                 'service_id' => $validated['service_id'] ?? $quotation->service_id,
@@ -336,7 +330,18 @@ class QuotationController extends Controller
             ->latest('version')
             ->first();
 
+        // Idempotent: a repeated acceptance of the already accepted quotation
+        // is not an error and must not create a second financial snapshot.
         if (! $quotation) {
+            $accepted = $booking->quotations()
+                ->where('status', Quotation::STATUS_ACCEPTED)
+                ->latest('version')
+                ->first();
+
+            if ($accepted) {
+                return back()->with('info', 'Quotation was already accepted.');
+            }
+
             return back()->with('error', 'No active quotation to accept.');
         }
 
@@ -363,6 +368,8 @@ class QuotationController extends Controller
             ]);
 
             // Snapshot accepted values on booking for immutability
+            $oldStatus = $booking->status;
+
             $booking->update([
                 'quotation_id' => $quotation->id,
                 'quotation_version' => $quotation->version,
@@ -381,7 +388,6 @@ class QuotationController extends Controller
                 'total_amount' => $quotation->total_payable,
             ]);
 
-            $oldStatus = $booking->status;
             $booking->refresh();
 
             $this->recordBookingStatusHistory(
@@ -478,7 +484,7 @@ class QuotationController extends Controller
 
         $quotation->update([
             'processing_notes' => trim((string) ($quotation->processing_notes ?? ''))
-                ."\nCustomer clarification request (".now()->toDateTimeString()."): ".$validated['note'],
+                ."\nCustomer clarification request (".now()->toDateTimeString().'): '.$validated['note'],
         ]);
 
         $this->audit->log(

@@ -21,6 +21,7 @@ use App\Http\Controllers\QuotationController;
 use App\Http\Controllers\ReceiptController;
 use App\Http\Controllers\RefundController;
 use App\Http\Controllers\ServiceController;
+use App\Http\Controllers\SettlementController;
 use App\Models\Service;
 use App\Models\ServiceCategory;
 use Illuminate\Support\Facades\Route;
@@ -139,6 +140,16 @@ Route::middleware('admin')->group(function () {
     Route::patch('/admin/refunds/{refund}/approve', [RefundController::class, 'approve'])->name('admin.refunds.approve');
     Route::patch('/admin/refunds/{refund}/reject', [RefundController::class, 'reject'])->name('admin.refunds.reject');
     Route::get('/admin/refunds/{refund}', [RefundController::class, 'show'])->name('admin.refunds.show');
+
+    // Admin settlement desk
+    Route::prefix('admin/settlements')->name('settlements.')->group(function () {
+        Route::get('/', [SettlementController::class, 'index'])->name('index');
+        Route::post('/calculate', [SettlementController::class, 'calculate'])->name('calculate');
+        Route::get('/{settlement}', [SettlementController::class, 'show'])->name('show');
+        Route::patch('/{settlement}/approve', [SettlementController::class, 'approve'])->name('approve');
+        Route::patch('/{settlement}/process', [SettlementController::class, 'process'])->name('process');
+        Route::patch('/{settlement}/reverse', [SettlementController::class, 'reverse'])->name('reverse');
+    });
 
     // Admin quotation lifecycle
     Route::post('/admin/bookings/{booking}/quotations', [QuotationController::class, 'store'])->name('admin.quotations.store');

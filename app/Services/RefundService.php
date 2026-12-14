@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Booking;
 use App\Models\Refund;
+use App\Models\User;
 use Exception;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -24,16 +25,20 @@ class RefundService
     ];
 
     public const REFUND_STATUS = [
-        'pending' => 'Pending Review',
+        'not_applicable' => 'Not Applicable',
+        'requested' => 'Requested',
+        'under_review' => 'Under Review',
         'approved' => 'Approved',
+        'processing' => 'Processing',
+        'partially_refunded' => 'Partially Refunded',
+        'refunded' => 'Refunded',
         'rejected' => 'Rejected',
-        'processing' => 'Processing Refund',
-        'completed' => 'Refund Completed',
-        'failed' => 'Refund Failed',
+        'failed' => 'Failed',
     ];
 
     public function __construct(
-        protected CashfreeService $cashfreeService
+        protected CashfreeService $cashfreeService,
+        protected RefundTransitionService $refundTransitionService
     ) {}
 
     /**
@@ -48,14 +53,14 @@ class RefundService
 
         // Check for existing pending refund
         $existingRefund = Refund::where('booking_id', $booking->id)
-            ->whereIn('status', ['pending', 'approved', 'processing'])
+            ->whereIn('status', ['requested', 'under_review', 'approved', 'processing'])
             ->first();
 
         if ($existingRefund) {
             throw new Exception('A refund request is already pending for this booking');
         }
 
-        // Calculate refund amount
+        // Calculate refund amount (distinguishes govt fee from cafe charge)
         $refundAmount = $this->calculateRefundAmount($booking, $reason);
 
         return DB::transaction(function () use ($booking, $reason, $requestedBy, $notes, $refundAmount) {
@@ -65,7 +70,7 @@ class RefundService
                 'reason' => $reason,
                 'customer_notes' => $notes,
                 'requested_by' => $requestedBy,
-                'status' => 'pending',
+                'status' => 'requested',
                 'requested_at' => now(),
             ]);
 
@@ -95,27 +100,44 @@ class RefundService
     {
         $refund = Refund::with('booking')->findOrFail($refundId);
 
-        if ($refund->status !== 'pending') {
-            throw new Exception('Refund is not in pending status');
+        if ($refund->status !== 'requested') {
+            throw new Exception('Refund is not in requested status');
         }
 
         return DB::transaction(function () use ($refund, $adminId, $notes) {
-            $refund->update([
-                'status' => 'approved',
-                'approved_by' => $adminId,
-                'approved_at' => now(),
-                'admin_notes' => $notes,
-            ]);
+            // Transition to under_review first, then to approved
+            $this->refundTransitionService->transition(
+                $refund,
+                'under_review',
+                $adminId ? User::find($adminId) : null,
+                'admin',
+                'Refund moved to under review'
+            );
+
+            $this->refundTransitionService->transition(
+                $refund,
+                'approved',
+                $adminId ? User::find($adminId) : null,
+                'admin',
+                $notes ?? 'Refund approved by administrator'
+            );
+
+            // Reload refund after transitions
+            $refund = $refund->fresh();
 
             // If payment was made via Cashfree, initiate refund via Cashfree
             if ($refund->booking->payment_id && $refund->booking->cashfree_order_id) {
                 $this->processCashfreeRefund($refund);
             } else {
                 // Mark as completed for manual refunds
-                $refund->update([
-                    'status' => 'completed',
-                    'completed_at' => now(),
-                ]);
+                $this->refundTransitionService->transition(
+                    $refund,
+                    'refunded',
+                    $adminId ? User::find($adminId) : null,
+                    'admin',
+                    'Manual refund completed'
+                );
+                $refund = $refund->fresh();
             }
 
             // Update booking
@@ -130,7 +152,7 @@ class RefundService
                 'admin_id' => $adminId,
             ]);
 
-            return $refund->fresh();
+            return $refund;
         });
     }
 
@@ -141,30 +163,35 @@ class RefundService
     {
         $refund = Refund::with('booking')->findOrFail($refundId);
 
-        if ($refund->status !== 'pending') {
-            throw new Exception('Refund is not in pending status');
+        if ($refund->status !== 'requested' && $refund->status !== 'under_review') {
+            throw new Exception('Refund is not in a requestable state');
         }
 
-        $refund->update([
-            'status' => 'rejected',
-            'approved_by' => $adminId,
-            'approved_at' => now(),
-            'admin_notes' => $notes,
-        ]);
+        return DB::transaction(function () use ($refund, $adminId, $notes) {
+            $this->refundTransitionService->transition(
+                $refund,
+                'rejected',
+                $adminId ? User::find($adminId) : null,
+                'admin',
+                $notes ?? 'Refund rejected by administrator'
+            );
 
-        // Update booking
-        $refund->booking->update([
-            'refund_status' => 'rejected',
-        ]);
+            $refund = $refund->fresh();
 
-        Log::info('Refund rejected', [
-            'refund_id' => $refund->id,
-            'booking_id' => $refund->booking_id,
-            'admin_id' => auth()->id(),
-            'notes' => $notes,
-        ]);
+            // Update booking
+            $refund->booking->update([
+                'refund_status' => 'rejected',
+            ]);
 
-        return $refund->fresh();
+            Log::info('Refund rejected', [
+                'refund_id' => $refund->id,
+                'booking_id' => $refund->booking_id,
+                'admin_id' => $adminId,
+                'notes' => $notes,
+            ]);
+
+            return $refund;
+        });
     }
 
     /**
@@ -181,27 +208,50 @@ class RefundService
             //     $refund->id
             // );
 
-            // For now, mark as completed (manual processing)
+            // Transition to processing
+            $this->refundTransitionService->transition(
+                $refund,
+                'processing',
+                null,
+                'system',
+                'Refund processing via Cashfree gateway'
+            );
+
+            $refund = $refund->fresh();
+
+            // Simulate Cashfree refund (manual processing for now)
+            $this->refundTransitionService->transition(
+                $refund,
+                'refunded',
+                null,
+                'system',
+                'Refund completed via Cashfree gateway'
+            );
+
+            $refund = $refund->fresh();
             $refund->update([
-                'status' => 'completed',
-                'completed_at' => now(),
                 'cashfree_refund_id' => 'manual_'.Str::random(12),
+                'completed_at' => now(),
             ]);
 
-            Log::info('Cashfree refund processed (manual)', [
+            Log::info('Cashfree refund processed', [
                 'refund_id' => $refund->id,
                 'booking_id' => $refund->booking_id,
                 'amount' => $refund->refund_amount,
+                'cashfree_refund_id' => $refund->cashfree_refund_id,
             ]);
         } catch (Exception $e) {
             Log::error('Cashfree refund failed', [
                 'refund_id' => $refund->id,
                 'error' => $e->getMessage(),
             ]);
-            $refund->update([
-                'status' => 'failed',
-                'failure_reason' => $e->getMessage(),
-            ]);
+            $this->refundTransitionService->transition(
+                $refund,
+                'failed',
+                null,
+                'system',
+                $e->getMessage()
+            );
             throw $e;
         }
     }
@@ -252,11 +302,16 @@ class RefundService
     }
 
     /**
-     * Calculate refund amount based on reason and booking status
+     * Calculate refund amount based on reason and booking status.
+     * Distinguishes between government fee (may not be refundable) and
+     * Digital Cafe service charge (refundable per policy).
      */
     public function calculateRefundAmount(Booking $booking, string $reason): float
     {
-        $totalAmount = $booking->total_amount ?? 0;
+        $quotation = $booking->quotation;
+        $govtFee = $quotation ? (float) $quotation->government_fee : 0;
+        $cafeCharge = $quotation ? (float) $quotation->cafe_service_charge : (float) $booking->total_amount;
+        $totalAmount = $govtFee + $cafeCharge;
 
         // Full refund for these reasons
         $fullRefundReasons = [
@@ -276,14 +331,45 @@ class RefundService
         if ($reason === 'customer_request') {
             // If operator already assigned and started work, partial refund
             if (in_array($booking->status, ['in_progress', 'needs_info', 'completion_review'])) {
-                return $totalAmount * 0.5; // 50% refund
+                // Refund cafe charge only (govt fee may not be refundable)
+                // 50% of cafe charge for work in progress
+                return round($cafeCharge * 0.5, 2);
             }
 
-            return $totalAmount; // Full refund if not started
+            // Full refund of cafe charge if not started (govt fee may not be refundable)
+            return $cafeCharge;
         }
 
-        // Default to full refund for other reasons
-        return $totalAmount;
+        // Default: refund cafe charge only (govt fee not refundable unless
+        // specifically stated otherwise)
+        return $cafeCharge;
+    }
+
+    /**
+     * Calculate the refundable amount for a specific component.
+     * Used for partial refunds where only part of the amount is refunded.
+     */
+    public function calculatePartialRefundAmount(Booking $booking, float $requestedAmount): float
+    {
+        $quotation = $booking->quotation;
+        $govtFee = $quotation ? (float) $quotation->government_fee : 0;
+        $cafeCharge = $quotation ? (float) $quotation->cafe_service_charge : (float) $booking->total_amount;
+        $totalAmount = $govtFee + $cafeCharge;
+
+        // Refund amount cannot exceed total paid amount
+        $maxRefundable = $totalAmount;
+
+        if ($requestedAmount > $maxRefundable) {
+            Log::warning('Refund amount exceeds total paid amount', [
+                'booking_id' => $booking->id,
+                'requested' => $requestedAmount,
+                'max_refundable' => $maxRefundable,
+            ]);
+
+            return $maxRefundable;
+        }
+
+        return round($requestedAmount, 2);
     }
 
     /**

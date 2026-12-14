@@ -26,7 +26,7 @@
 
     {{-- Category Pills (Desktop Tabs + Mobile Scroll) --}}
     <div class="mb-8">
-        <div class="no-scrollbar flex items-center gap-3 overflow-x-auto py-2 px-1 -mx-1 font-hand font-bold text-sm">
+        <div class="flex items-center gap-3 overflow-x-auto py-2 px-1 -mx-1 font-hand font-bold text-sm [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
             <a href="{{ request()->routeIs('admin.*') ? route('admin.services.index') : route('services.catalog') }}" class="category-pill {{ $currentCategory === 'all' ? 'bg-forest text-white border-ink' : 'bg-parchment-50 text-ink border-ink' }} px-4 py-2 rounded-xl shadow-ink-sm whitespace-nowrap transition-all border-2" @if($currentCategory === 'all') aria-current="page" @endif>
                 [ All ]
             </a>

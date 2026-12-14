@@ -76,6 +76,10 @@ return [
             'driver' => 'redis',
             'connection' => env('REDIS_CACHE_CONNECTION', 'cache'),
             'lock_connection' => env('REDIS_CACHE_LOCK_CONNECTION', 'default'),
+            'prefix' => env('CACHE_PREFIX', Str::slug((string) env('APP_NAME', 'servicehub')).'-cache-'),
+            'serializer' => env('CACHE_SERIALIZER', 'php'), // 'php', 'igbinary', 'msgpack'
+            'compression' => env('CACHE_COMPRESSION', 'zstd'), // 'zstd', 'lz4', 'zlib', false
+            'compression_level' => env('CACHE_COMPRESSION_LEVEL', 3),
         ],
 
         'dynamodb' => [

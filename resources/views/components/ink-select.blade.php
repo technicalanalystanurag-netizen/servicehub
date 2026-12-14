@@ -1,7 +1,7 @@
 @props(['name', 'id' => null, 'label' => null, 'options' => [], 'placeholder' => 'Select...', 'required' => false, 'error' => null, 'class' => ''])
 @php
     $id = $id ?? $name;
-    $selectClass = 'w-full min-h-12 bg-saas-surface border border-saas-border rounded-xl px-4 py-3 font-saas text-saas-navy focus:outline-none focus:ring-2 focus:ring-saas-orange focus:border-saas-orange transition-all appearance-none bg-no-repeat bg-right pr-10';
+    $selectClass = 'w-full min-h-12 bg-saas-surface border border-saas-border rounded-xl px-4 py-3 font-sans text-saas-navy focus:outline-none focus:ring-2 focus:ring-saas-orange focus:border-saas-orange transition-all appearance-none bg-no-repeat bg-right pr-10';
     $labelClass = 'block text-sm font-medium text-saas-navy mb-2';
     $errorClass = 'mt-2 text-sm font-medium text-saas-danger';
 @endphp

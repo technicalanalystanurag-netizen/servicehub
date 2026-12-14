@@ -2,10 +2,13 @@
 
 namespace App\Exceptions;
 
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
@@ -21,7 +24,7 @@ class Handler extends ExceptionHandler
     /**
      * The list of exception types allowed by the debugger.
      *
-     * @var list<class-string<Throwable>>
+     * @var list<string>
      */
     protected $dontFlash = [
         'current_password',
@@ -34,22 +37,51 @@ class Handler extends ExceptionHandler
      */
     public function register(): void
     {
+        // 429: the framework renders a bare page for throttled requests, but the
+        // API needs a predictable envelope and the retry window lives in the
+        // exception's Retry-After header rather than the response body.
         $this->renderable(function (Throwable $e, Request $request) {
-            if ($e instanceof HttpExceptionInterface && $e->getStatusCode() === 429) {
+            if ($this->statusCode($e) === 429) {
                 return $this->renderTooManyRequests($e, $request);
             }
+
+            return null;
         });
 
+        // JSON/API callers get a stable {"error": ...} envelope instead of the
+        // framework's {"message": ...}. Validation and authentication are left to
+        // the framework so clients still receive the "errors" bag and 401 rules.
         $this->renderable(function (Throwable $e, Request $request) {
-            if ($request->expectsJson() || $request->is('api/*')) {
-                return $this->renderJsonError($e, $request);
+            if ($this->isFrameworkHandled($e)) {
+                return null;
             }
+
+            if (! $request->expectsJson() && ! $request->is('api/*')) {
+                return null;
+            }
+
+            return $this->renderJsonError($e);
         });
 
-        $this->renderable(function (Throwable $e, Request $request) {
-            if ($request->wantsHtml() || ! $request->expectsJson()) {
-                return $this->renderHtmlError($e, $request);
+        // Server errors are reported privately with request context. The context
+        // is logged, never rendered, so a 500 page cannot leak internals. The
+        // request may be absent (console commands, queue workers), so guard it.
+        $this->buildContextUsing(function (Throwable $e, array $context): array {
+            if (! app()->bound('request')) {
+                return $context;
             }
+
+            $request = app('request');
+
+            if (! $request instanceof Request) {
+                return $context;
+            }
+
+            return array_merge($context, [
+                'url' => $request->fullUrl(),
+                'method' => $request->method(),
+                'ip' => $request->ip(),
+            ]);
         });
     }
 
@@ -58,88 +90,67 @@ class Handler extends ExceptionHandler
      */
     protected function renderTooManyRequests(Throwable $e, Request $request): Response|JsonResponse
     {
-        $retryAfter = $e->getHeaders()['Retry-After'] ?? 0;
+        $retryAfter = $e instanceof HttpExceptionInterface
+            ? (int) ($e->getHeaders()['Retry-After'] ?? 0)
+            : 0;
 
         if ($request->expectsJson() || $request->is('api/*')) {
             return response()->json([
                 'error' => 'Too many requests. Please try again later.',
-                'retry_after' => (int) $retryAfter,
+                'retry_after' => $retryAfter,
             ], 429)->header('Retry-After', (string) $retryAfter);
         }
 
         return response()->view('errors.429', [
-            'retryAfter' => (int) $retryAfter,
-            'retryAfterMinutes' => max(1, ceil((int) $retryAfter / 60)),
+            'retryAfter' => $retryAfter,
+            'retryAfterMinutes' => max(1, (int) ceil($retryAfter / 60)),
         ], 429)->header('Retry-After', (string) $retryAfter);
     }
 
     /**
      * Render a JSON error response for API requests.
      */
-    protected function renderJsonError(Throwable $e, Request $request): JsonResponse
+    protected function renderJsonError(Throwable $e): JsonResponse
     {
-        $status = $e instanceof HttpExceptionInterface ? $e->getStatusCode() : 500;
+        $status = $this->statusCode($e);
 
         $data = [
-            'error' => $this->getSafeErrorMessage($status, $e),
+            'error' => $this->getSafeErrorMessage($status),
         ];
 
-        if ($status === 429) {
-            $data['retry_after'] = $e->getHeaders()['Retry-After'] ?? 0;
-        }
-
+        // Stack traces are only exposed locally to the developer, never in
+        // production where APP_DEBUG is false.
         if (config('app.debug') && $status >= 500) {
             $data['message'] = $e->getMessage();
-            $data['trace'] = collect($e->getTrace())->take(10);
+            $data['trace'] = collect($e->getTrace())->take(10)->all();
         }
 
         return response()->json($data, $status);
     }
 
     /**
-     * Render an HTML error response for web requests.
+     * Resolve the HTTP status an exception should produce.
      */
-    protected function renderHtmlError(Throwable $e, Request $request): ?Response
+    private function statusCode(Throwable $e): int
     {
-        $status = $e instanceof HttpExceptionInterface ? $e->getStatusCode() : 500;
+        return $e instanceof HttpExceptionInterface ? $e->getStatusCode() : 500;
+    }
 
-        // Log server errors privately (never expose details to user)
-        if ($status >= 500) {
-            \Log::error('Server error: '.$e->getMessage(), [
-                'exception' => get_class($e),
-                'file' => $e->getFile(),
-                'line' => $e->getLine(),
-                'url' => $request->fullUrl(),
-                'method' => $request->method(),
-                'ip' => $request->ip(),
-                'trace' => $e->getTraceAsString(),
-            ]);
-        }
-
-        $view = match ($status) {
-            400 => 'errors.400',
-            401 => 'errors.401',
-            403 => 'errors.403',
-            404 => 'errors.404',
-            419 => 'errors.419',
-            422 => 'errors.422',
-            429 => 'errors.429',
-            500 => 'errors.500',
-            503 => 'errors.503',
-            default => 'errors.500',
-        };
-
-        return response()->view($view, [
-            'exception' => config('app.debug') ? $e : null,
-            'statusCode' => $status,
-            'statusText' => $this->getStatusText($status),
-        ], $status);
+    /**
+     * Exceptions whose rendering the framework must keep, so web forms still
+     * redirect back with an error bag and API clients still get 401/422 shapes.
+     */
+    private function isFrameworkHandled(Throwable $e): bool
+    {
+        return $e instanceof ValidationException
+            || $e instanceof AuthenticationException
+            || $e instanceof HttpResponseException;
     }
 
     /**
      * Get a safe, user-facing error message for a status code.
      */
-    private function getSafeErrorMessage(int $status, Throwable $e): string
+    private function getSafeErrorMessage(int $status): string
     {
         return match ($status) {
             400 => 'Bad request.',
@@ -152,25 +163,6 @@ class Handler extends ExceptionHandler
             500 => 'Internal server error.',
             503 => 'Service unavailable.',
             default => 'An error occurred.',
-        };
-    }
-
-    /**
-     * Get human-readable status text.
-     */
-    private function getStatusText(int $status): string
-    {
-        return match ($status) {
-            400 => 'Bad Request',
-            401 => 'Unauthorized',
-            403 => 'Forbidden',
-            404 => 'Not Found',
-            419 => 'Session Expired',
-            422 => 'Validation Error',
-            429 => 'Too Many Requests',
-            500 => 'Internal Server Error',
-            503 => 'Service Unavailable',
-            default => 'Error',
         };
     }
 }

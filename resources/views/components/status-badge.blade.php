@@ -14,7 +14,7 @@
         'available' => 'bg-emerald-50 text-emerald-700 ring-emerald-200',
         'busy' => 'bg-amber-50 text-amber-700 ring-amber-200',
         'inactive' => 'bg-slate-50 text-slate-700 ring-slate-200',
-        'admin' => 'bg-neutral-950 text-white ring-neutral-950',
+        'admin' => 'bg-saas-navy text-white ring-saas-navy',
         'user' => 'bg-slate-50 text-slate-700 ring-slate-200',
     ][$status] ?? 'bg-slate-50 text-slate-700 ring-slate-200';
 @endphp

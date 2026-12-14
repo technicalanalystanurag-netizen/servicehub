@@ -4,7 +4,7 @@
 <div class="mx-auto max-w-7xl space-y-8">
     <header class="flex flex-col gap-5 border-b-2 border-ink/10 pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
-            <p class="font-hand text-xs font-bold uppercase tracking-[0.24em] text-terracotta">Operator Desk</p>
+            <p class="font-hand text-xs font-bold uppercase tracking-[0.24em] text-saas-navy">Operator Desk</p>
             <h1 class="mt-2 text-4xl font-semibold tracking-tight text-ink sm:text-5xl">Operator Verification &amp; Activity</h1>
             <p class="mt-3 max-w-2xl text-base leading-7 text-ink-light">Approve applications, manage suspensions, and monitor workload derived from real assignment records.</p>
         </div>
@@ -26,7 +26,7 @@
         </div>
         <div class="border-2 border-ink bg-white p-5 shadow-ink-sm">
             <p class="font-hand text-xs font-bold uppercase tracking-[0.18em] text-ink-muted">Pending Verification</p>
-            <p class="mt-2 font-caveat text-5xl font-semibold leading-none text-terracotta">{{ number_format($stats['pending']) }}</p>
+            <p class="mt-2 font-caveat text-5xl font-semibold leading-none text-saas-navy">{{ number_format($stats['pending']) }}</p>
             <p class="mt-2 text-xs text-ink-muted">Awaiting a decision</p>
         </div>
         <div class="border-2 border-ink bg-white p-5 shadow-ink-sm">
@@ -62,16 +62,16 @@
                                     @csrf
                                     @method('PATCH')
                                     <input type="hidden" name="approval_notes" value="Approved from operator desk.">
-                                    <button type="submit" class="w-full border-2 border-forest bg-forest px-4 py-2 font-hand text-sm font-bold text-white transition hover:opacity-90 sm:w-auto">Approve</button>
+                                    <button type="submit" class="w-full border-2 border-saas-navy bg-saas-navy px-4 py-2 font-hand text-sm font-bold text-white transition hover:opacity-90 sm:w-auto">Approve</button>
                                 </form>
                                 <details class="min-w-0 sm:min-w-64">
-                                    <summary class="cursor-pointer border-2 border-terracotta px-4 py-2 text-center font-hand text-sm font-bold text-terracotta transition hover:bg-terracotta hover:text-white">Reject</summary>
+                                    <summary class="cursor-pointer border-2 border-saas-navy px-4 py-2 text-center font-hand text-sm font-bold text-saas-navy transition hover:bg-saas-navy hover:text-white">Reject</summary>
                                     <form method="POST" action="{{ route('admin.operators.reject', $operator) }}" class="mt-3 flex flex-col gap-2" onsubmit="return confirm('Reject this operator application?');">
                                         @csrf
                                         @method('PATCH')
                                         <label for="verify-reason-{{ $operator->id }}" class="text-xs font-semibold text-ink-light">Reason (required)</label>
-                                        <textarea id="verify-reason-{{ $operator->id }}" name="approval_notes" rows="2" required maxlength="1000" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2 text-sm text-ink focus:border-terracotta focus:outline-none"></textarea>
-                                        <button type="submit" class="w-fit border border-terracotta bg-terracotta px-4 py-2 text-xs font-semibold text-white transition hover:bg-terracotta-dark">Confirm rejection</button>
+                                        <textarea id="verify-reason-{{ $operator->id }}" name="approval_notes" rows="2" required maxlength="1000" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2 text-sm text-ink focus:border-saas-navy focus:outline-none"></textarea>
+                                        <button type="submit" class="w-fit border border-saas-navy bg-saas-navy px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90">Confirm rejection</button>
                                     </form>
                                 </details>
                             </div>
@@ -90,10 +90,10 @@
             </div>
             <form method="GET" action="{{ route('admin.operators.activity') }}" class="flex flex-wrap gap-2">
                 <label for="operator-q" class="sr-only">Search operators</label>
-                <input id="operator-q" name="q" type="search" value="{{ $search }}" placeholder="Name, email, or phone" class="w-56 border-2 border-ink/20 bg-parchment-50 px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-terracotta focus:outline-none">
+                <input id="operator-q" name="q" type="search" value="{{ $search }}" placeholder="Name, email, or phone" class="w-56 border-2 border-ink/20 bg-parchment-50 px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-saas-navy focus:outline-none">
                 <button type="submit" class="border-2 border-ink bg-parchment-100 px-4 py-2 font-hand text-sm font-bold text-ink transition hover:bg-parchment-200">Search</button>
                 @if($search !== '')
-                    <a href="{{ route('admin.operators.activity') }}" class="px-3 py-2 text-sm font-semibold text-ink-muted underline-offset-4 hover:text-terracotta hover:underline">Reset</a>
+                    <a href="{{ route('admin.operators.activity') }}" class="px-3 py-2 text-sm font-semibold text-ink-muted underline-offset-4 hover:text-saas-navy hover:underline">Reset</a>
                 @endif
             </form>
         </div>
@@ -146,7 +146,7 @@
                                             <form method="POST" action="{{ route('admin.operators.toggle', $operator) }}" onsubmit="return confirm('{{ $operator->is_active ? 'Suspend this operator? They cannot receive new assignments.' : 'Reactivate this operator?' }}');">
                                                 @csrf
                                                 @method('PATCH')
-                                                <button type="submit" class="border px-2.5 py-1 text-xs font-semibold transition {{ $operator->is_active ? 'border-terracotta text-terracotta hover:bg-terracotta hover:text-white' : 'border-forest bg-forest text-white hover:opacity-90' }}">{{ $operator->is_active ? 'Suspend' : 'Reactivate' }}</button>
+                                                <button type="submit" class="border px-2.5 py-1 text-xs font-semibold transition {{ $operator->is_active ? 'border-saas-navy bg-saas-navy text-white hover:opacity-90' : 'border-forest bg-forest text-white hover:opacity-90' }}">{{ $operator->is_active ? 'Suspend' : 'Reactivate' }}</button>
                                             </form>
                                         @endif
                                     </div>

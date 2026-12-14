@@ -40,7 +40,7 @@
                 </div>
                 <form method="POST" action="{{ route('provider.logout') }}" class="mt-4">
                     @csrf
-                    <button class="w-full rounded-lg border border-saas-border px-4 py-2.5 text-sm font-semibold text-neutral-900 transition hover:bg-saas-navy hover:text-white">Logout</button>
+                    <button class="w-full rounded-lg border border-saas-border px-4 py-2.5 text-sm font-semibold text-saas-navy transition hover:bg-saas-navy hover:text-white">Logout</button>
                 </form>
             </div>
         </div>

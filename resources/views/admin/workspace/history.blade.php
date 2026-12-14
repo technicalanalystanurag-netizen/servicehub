@@ -3,7 +3,7 @@
 @section('content')
 <div class="mx-auto max-w-7xl space-y-8">
     <header class="border-b-2 border-ink/10 pb-6">
-        <p class="font-hand text-xs font-bold uppercase tracking-[0.24em] text-terracotta">Archive &amp; Ledger</p>
+        <p class="font-hand text-xs font-bold uppercase tracking-[0.24em] text-saas-navy">Archive &amp; Ledger</p>
         <h1 class="mt-2 text-4xl font-semibold tracking-tight text-ink sm:text-5xl">Work History &amp; Archive</h1>
         <p class="mt-3 max-w-3xl text-base leading-7 text-ink-light">Official Audit Trail — Completed Applications, Operator Activity Logs &amp; Result Records.</p>
     </header>
@@ -41,11 +41,11 @@
         <form method="GET" action="{{ route('admin.history') }}" class="grid gap-4 px-5 py-5 md:grid-cols-2 xl:grid-cols-4">
             <div class="xl:col-span-2">
                 <label for="history-q" class="mb-1.5 block font-hand text-xs font-bold uppercase tracking-wider text-ink-muted">Search</label>
-                <input id="history-q" name="q" type="search" value="{{ $filters['q'] }}" placeholder="Reference / name / phone / acknowledgement" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink placeholder:text-ink-faint focus:border-terracotta focus:outline-none focus:ring-1 focus:ring-terracotta">
+                <input id="history-q" name="q" type="search" value="{{ $filters['q'] }}" placeholder="Reference / name / phone / acknowledgement" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink placeholder:text-ink-faint focus:border-saas-navy focus:outline-none focus:ring-1 focus:ring-saas-navy">
             </div>
             <div>
                 <label for="history-handled-by" class="mb-1.5 block font-hand text-xs font-bold uppercase tracking-wider text-ink-muted">Handled By</label>
-                <select id="history-handled-by" name="handled_by" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-terracotta focus:outline-none">
+                <select id="history-handled-by" name="handled_by" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-saas-navy focus:outline-none">
                     <option value="">Admin &amp; Operator</option>
                     <option value="operator" @selected($filters['handled_by'] === 'operator')>Operator assigned</option>
                     <option value="admin" @selected($filters['handled_by'] === 'admin')>Admin only</option>
@@ -53,7 +53,7 @@
             </div>
             <div>
                 <label for="history-operator" class="mb-1.5 block font-hand text-xs font-bold uppercase tracking-wider text-ink-muted">Operator</label>
-                <select id="history-operator" name="operator_id" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-terracotta focus:outline-none">
+                <select id="history-operator" name="operator_id" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-saas-navy focus:outline-none">
                     <option value="">All operators</option>
                     @foreach($operators as $operator)
                         <option value="{{ $operator->id }}" @selected((string) $filters['operator_id'] === (string) $operator->id)>{{ $operator->name }}</option>
@@ -62,7 +62,7 @@
             </div>
             <div>
                 <label for="history-category" class="mb-1.5 block font-hand text-xs font-bold uppercase tracking-wider text-ink-muted">Category</label>
-                <select id="history-category" name="category_id" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-terracotta focus:outline-none">
+                <select id="history-category" name="category_id" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-saas-navy focus:outline-none">
                     <option value="">All categories</option>
                     @foreach($categories as $category)
                         <option value="{{ $category->id }}" @selected((string) $filters['category_id'] === (string) $category->id)>{{ $category->name }}</option>
@@ -71,7 +71,7 @@
             </div>
             <div>
                 <label for="history-service" class="mb-1.5 block font-hand text-xs font-bold uppercase tracking-wider text-ink-muted">Service</label>
-                <select id="history-service" name="service_id" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-terracotta focus:outline-none">
+                <select id="history-service" name="service_id" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-saas-navy focus:outline-none">
                     <option value="">All services</option>
                     @foreach($services as $service)
                         <option value="{{ $service->id }}" @selected((string) $filters['service_id'] === (string) $service->id)>{{ $service->name }}</option>
@@ -80,15 +80,15 @@
             </div>
             <div>
                 <label for="history-from" class="mb-1.5 block font-hand text-xs font-bold uppercase tracking-wider text-ink-muted">From Date</label>
-                <input id="history-from" name="date_from" type="date" value="{{ $filters['date_from'] }}" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-terracotta focus:outline-none">
+                <input id="history-from" name="date_from" type="date" value="{{ $filters['date_from'] }}" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-saas-navy focus:outline-none">
             </div>
             <div>
                 <label for="history-to" class="mb-1.5 block font-hand text-xs font-bold uppercase tracking-wider text-ink-muted">To Date</label>
-                <input id="history-to" name="date_to" type="date" value="{{ $filters['date_to'] }}" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-terracotta focus:outline-none">
+                <input id="history-to" name="date_to" type="date" value="{{ $filters['date_to'] }}" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-saas-navy focus:outline-none">
             </div>
             <div>
                 <label for="history-sort" class="mb-1.5 block font-hand text-xs font-bold uppercase tracking-wider text-ink-muted">Sort</label>
-                <select id="history-sort" name="sort" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-terracotta focus:outline-none">
+                <select id="history-sort" name="sort" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-saas-navy focus:outline-none">
                     <option value="newest" @selected($filters['sort'] === 'newest')>Newest first</option>
                     <option value="oldest" @selected($filters['sort'] === 'oldest')>Oldest first</option>
                     <option value="amount_desc" @selected($filters['sort'] === 'amount_desc')>Amount: high to low</option>
@@ -96,7 +96,7 @@
                 </select>
             </div>
             <div class="flex items-end gap-3 md:col-span-2 xl:col-span-4">
-                <button type="submit" class="border-2 border-ink bg-terracotta px-5 py-2.5 font-hand text-sm font-bold text-white shadow-ink-sm transition hover:bg-terracotta-dark">Apply Filters</button>
+                <button type="submit" class="border-2 border-ink bg-saas-navy px-5 py-2.5 font-hand text-sm font-bold text-white shadow-ink-sm transition hover:opacity-90">Apply Filters</button>
                 <a href="{{ route('admin.history') }}" class="border-2 border-ink bg-parchment-100 px-5 py-2.5 font-hand text-sm font-bold text-ink transition hover:bg-parchment-200">Reset</a>
             </div>
         </form>
@@ -140,7 +140,7 @@
                         @foreach($records as $record)
                             <tr class="align-top hover:bg-parchment-50/70">
                                 <td class="whitespace-nowrap px-5 py-4">
-                                    <a href="{{ route('admin.bookings.show', $record) }}" class="font-semibold text-ink underline-offset-4 hover:text-terracotta hover:underline">{{ $record->tracking_code }}</a>
+                                    <a href="{{ route('admin.bookings.show', $record) }}" class="font-semibold text-ink underline-offset-4 hover:text-saas-navy hover:underline">{{ $record->tracking_code }}</a>
                                     @if($record->receipt_number)
                                         <p class="mt-1 text-xs text-ink-muted">ACK {{ $record->receipt_number }}</p>
                                     @endif
@@ -177,15 +177,15 @@
                                 <td class="whitespace-nowrap px-5 py-4 text-right text-xs text-ink-muted" title="Government fees are paid directly on the official portal and are not recorded in this workspace.">—</td>
                                 <td class="whitespace-nowrap px-5 py-4">
                                     @if($record->proofImageUrl())
-                                        <a href="{{ $record->proofImageUrl() }}" target="_blank" rel="noopener" class="text-xs font-semibold text-ink underline-offset-4 hover:text-terracotta hover:underline">View slip</a>
+                                        <a href="{{ $record->proofImageUrl() }}" target="_blank" rel="noopener" class="text-xs font-semibold text-ink underline-offset-4 hover:text-saas-navy hover:underline">View slip</a>
                                     @else
                                         <span class="text-xs text-ink-muted">Not issued</span>
                                     @endif
                                 </td>
                                 <td class="px-5 py-4">
                                     <div class="flex flex-col gap-1.5">
-                                        <a href="{{ route('admin.bookings.show', $record) }}" class="text-xs font-semibold text-ink underline-offset-4 hover:text-terracotta hover:underline">View record</a>
-                                        <a href="{{ route('admin.audit', ['q' => $record->tracking_code]) }}" class="text-xs font-semibold text-terracotta underline-offset-4 hover:underline">Audit trail</a>
+                                        <a href="{{ route('admin.bookings.show', $record) }}" class="text-xs font-semibold text-ink underline-offset-4 hover:text-saas-navy hover:underline">View record</a>
+                                        <a href="{{ route('admin.audit', ['q' => $record->tracking_code]) }}" class="text-xs font-semibold text-saas-navy underline-offset-4 hover:underline">Audit trail</a>
                                     </div>
                                 </td>
                             </tr>

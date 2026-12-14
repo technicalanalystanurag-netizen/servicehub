@@ -8,7 +8,7 @@
                 <p class="text-sm font-medium text-saas-slate">Assigned Tasks</p>
                 <h3 class="text-2xl font-bold text-saas-navy">{{ $stats['assigned'] }}</h3>
             </div>
-            <div class="bg-saas-orange/10 text-saas-orange p-3 rounded-lg-xl">
+            <div class="bg-saas-orange/10 text-saas-orange-text p-3 rounded-lg-xl">
                 <i class="fa-solid fa-clipboard-list text-xl"></i>
             </div>
         </div>
@@ -32,7 +32,7 @@
                 <p class="text-sm font-medium text-saas-slate">Needs Info</p>
                 <h3 class="text-2xl font-bold text-saas-navy">{{ $stats['pending'] }}</h3>
             </div>
-            <div class="bg-saas-orange/10 text-saas-orange p-3 rounded-lg-xl">
+            <div class="bg-saas-orange/10 text-saas-orange-text p-3 rounded-lg-xl">
                 <i class="fa-solid fa-circle-info text-xl"></i>
             </div>
         </div>
@@ -88,7 +88,7 @@
                             <span class="px-2 py-1 inline-flex leading-tight rounded-lg-full 
                                 @switch($replacement->status)
                                     @case('staged') bg-saas-warning/10 text-saas-warning @break
-                                    @case('under_review') bg-saas-orange/10 text-saas-orange @break
+                                    @case('under_review') bg-saas-orange/10 text-saas-orange-text @break
                                     @default bg-saas-bg text-saas-navy-muted @break
                                 @endswitch
                             ">
@@ -97,7 +97,7 @@
                         </td>
                         <td class="px-6 py-4 text-sm text-saas-slate">{{ $replacement->created_at->format('d M Y, h:i A') }}</td>
                         <td class="px-6 py-4">
-                            <a href="{{ route('operator.task', $replacement->booking) }}" class="text-saas-orange hover:underline text-sm font-medium">Review</a>
+                            <a href="{{ route('operator.task', $replacement->booking) }}" class="text-saas-orange-text hover:underline text-sm font-medium">Review</a>
                         </td>
                     </tr>
                 @endforeach
@@ -110,7 +110,7 @@
 <div class="bg-saas-surface rounded-lg-xl shadow-sm border border-saas-border overflow-hidden">
     <div class="px-6 py-4 border-b border-saas-border flex justify-between items-center">
         <h2 class="text-lg font-bold text-saas-navy">Recent Tasks</h2>
-        <a href="{{ route('operator.tasks') }}" class="text-sm text-saas-orange hover:underline font-medium">View All Available</a>
+        <a href="{{ route('operator.tasks') }}" class="text-sm text-saas-orange-text hover:underline font-medium">View All Available</a>
     </div>
 
     <div class="overflow-x-auto">
@@ -129,9 +129,9 @@
                     @php
                         $statusClass = match($task->status) {
                             'pending' => 'bg-saas-warning/10 text-saas-warning',
-                            'accepted' => 'bg-saas-orange/10 text-saas-orange',
-                            'in_progress' => 'bg-saas-orange/10 text-saas-orange',
-                            'needs_info' => 'bg-saas-orange/10 text-saas-orange',
+                            'accepted' => 'bg-saas-orange/10 text-saas-orange-text',
+                            'in_progress' => 'bg-saas-orange/10 text-saas-orange-text',
+                            'needs_info' => 'bg-saas-orange/10 text-saas-orange-text',
                             'completed' => 'bg-saas-success/10 text-saas-success',
                             'rejected' => 'bg-saas-danger/10 text-saas-danger',
                             default => 'bg-saas-bg text-saas-navy-muted',
@@ -147,7 +147,7 @@
                             </span>
                         </td>
                         <td class="px-6 py-4">
-                            <a href="{{ route('operator.task', $task->booking) }}" class="text-saas-orange hover:underline text-sm font-medium">View</a>
+                            <a href="{{ route('operator.task', $task->booking) }}" class="text-saas-orange-text hover:underline text-sm font-medium">View</a>
                         </td>
                     </tr>
                 @empty

@@ -4,6 +4,7 @@ namespace App\Observers;
 
 use App\Models\Service;
 use App\Services\AuditLogger;
+use Illuminate\Support\Facades\Cache;
 
 class ServiceObserver
 {
@@ -69,5 +70,34 @@ class ServiceObserver
                 ]
             );
         }
+
+        // Invalidate service caches
+        if ($service->wasChanged(['is_active', 'is_featured', 'category_id', 'name', 'slug', 'public_approved_at'])) {
+            $this->invalidateServiceCaches();
+        }
+    }
+
+    public function created(Service $service): void
+    {
+        if ($service->is_active) {
+            $this->invalidateServiceCaches();
+        }
+    }
+
+    public function deleted(Service $service): void
+    {
+        if ($service->is_active) {
+            $this->invalidateServiceCaches();
+        }
+    }
+
+    protected function invalidateServiceCaches(): void
+    {
+        Cache::forget('services:active');
+        Cache::forget('services:featured');
+        // Database cache store doesn't support tags, so we forget individual keys
+        Cache::forget('services:active');
+        Cache::forget('services:featured');
+        Cache::forget('services:categories');
     }
 }

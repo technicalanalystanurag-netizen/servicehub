@@ -7,10 +7,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOneThrough;
+use Laravel\Scout\Searchable;
 
 class Booking extends Model
 {
-    use HasFactory;
+    use HasFactory, Searchable;
 
     protected $fillable = [
         'user_id',
@@ -36,6 +37,10 @@ class Booking extends Model
         'payment_status',
         'payment_reviewed_at',
         'payment_review_note',
+        'cashfree_order_id',
+        'payment_session_id',
+        'payment_id',
+        'paid_at',
         'provider_note',
         'proof_image',
         'proof_status',
@@ -54,6 +59,7 @@ class Booking extends Model
             'booking_date' => 'date',
             'total_amount' => 'decimal:2',
             'payment_reviewed_at' => 'datetime',
+            'paid_at' => 'datetime',
             'provider_responded_at' => 'datetime',
             'claimed_at' => 'datetime',
             'proof_submitted_at' => 'datetime',
@@ -119,5 +125,46 @@ class Booking extends Model
     public function proofImageUrl(): ?string
     {
         return $this->proof_image ? asset('storage/'.$this->proof_image) : null;
+    }
+
+    /**
+     * Get the indexable data array for the model.
+     *
+     * @return array<string, mixed>
+     */
+    public function toSearchableArray(): array
+    {
+        return [
+            'id' => $this->id,
+            'tracking_code' => $this->tracking_code,
+            'customer_name' => $this->customer_name,
+            'whatsapp_number' => $this->whatsapp_number,
+            'customer_email' => $this->customer_email,
+            'status' => $this->status,
+            'payment_status' => $this->payment_status,
+            'total_amount' => $this->total_amount,
+            'service_name' => $this->service?->name,
+            'service_id' => $this->service_id,
+            'provider_id' => $this->provider_id,
+            'booking_date' => $this->booking_date?->format('Y-m-d'),
+            'completed_at' => $this->completed_at?->toIso8601String(),
+            'created_at' => $this->created_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Get the name of the index associated with the model.
+     */
+    public function searchableAs(): string
+    {
+        return 'bookings';
+    }
+
+    /**
+     * Determine if the model should be searchable.
+     */
+    public function shouldBeSearchable(): bool
+    {
+        return ! $this->is_test;
     }
 }

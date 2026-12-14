@@ -51,7 +51,7 @@ class PaymentController extends Controller
                 'customer_id' => 'cust_'.($booking->user_id ?? 'guest_'.Str::random(8)),
                 'customer_phone' => $booking->whatsapp_number,
                 'customer_email' => $booking->user?->email ?? null,
-                'return_url' => route('payment.return', ['booking' => $booking]),
+                'return_url' => route('bookings.payment.return', ['booking' => $booking]),
                 'notify_url' => route('payment.webhook'),
                 'order_meta' => [
                     'payment_methods' => ['upi', 'card', 'netbanking', 'wallet'],
@@ -90,7 +90,10 @@ class PaymentController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            DB::rollBack();
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+
             Log::error('Payment initiation failed', [
                 'booking_id' => $booking->id,
                 'tracking_code' => $booking->tracking_code,
@@ -104,44 +107,45 @@ class PaymentController extends Controller
     }
 
     /**
-     * Handle return from Cashfree payment page
+     * Handle return from the Cashfree payment page.
+     *
+     * The query string is user-controlled, so it is never trusted for payment
+     * state. The booking is looked up by order id and any pending payment is
+     * confirmed server-to-server. The webhook remains the primary source of
+     * truth for state transitions.
      */
     public function return(Request $request): RedirectResponse
     {
         $orderId = $request->query('order_id');
         $paymentId = $request->query('payment_id');
-        $paymentStatus = $request->query('payment_status');
 
-        $booking = Booking::where('cashfree_order_id', $orderId)->first();
+        $booking = $orderId
+            ? Booking::where('cashfree_order_id', $orderId)->first()
+            : null;
 
         if (! $booking) {
             return redirect()->route('orders.track', ['code' => $orderId])
                 ->with('error', 'Booking not found for this payment');
         }
 
-        if ($paymentStatus === 'SUCCESS') {
-            // Update booking status
-            $booking->update([
-                'payment_status' => 'paid',
-                'status' => 'pending', // Awaiting operator assignment
-                'payment_id' => $paymentId,
-                'paid_at' => now(),
-            ]);
+        if ($booking->payment_status !== 'paid' && $paymentId) {
+            $this->reconcilePaymentStatus($booking, (string) $paymentId);
+            $booking->refresh();
+        }
 
-            // Generate receipt
-            $this->receiptService->generateAndStoreReceipt($booking);
-
+        if ($booking->payment_status === 'paid') {
             return redirect()->route('orders.track', ['code' => $booking->tracking_code])
                 ->with('success', 'Payment successful! Your receipt has been generated.')
                 ->with('whatsapp_url', $this->generateWhatsAppUrl($booking));
-        } else {
-            $booking->update([
-                'payment_status' => 'failed',
-            ]);
+        }
 
+        if (in_array($booking->payment_status, ['failed', 'expired'], true)) {
             return redirect()->route('orders.track', ['code' => $booking->tracking_code])
                 ->with('error', 'Payment failed or was cancelled. Please try again.');
         }
+
+        return redirect()->route('orders.track', ['code' => $booking->tracking_code])
+            ->with('info', 'We are confirming your payment. Your order will update automatically.');
     }
 
     /**
@@ -168,8 +172,15 @@ class PaymentController extends Controller
                 'data' => $eventData,
             ]);
 
-            // Handle different event types
-            switch ($webhookEvent->type) {
+            // Handle different event types.
+            // Cashfree sends event types with a _WEBHOOK suffix (e.g.
+            // PAYMENT_SUCCESS_WEBHOOK). Match both forms for compatibility.
+            $type = $webhookEvent->type;
+            $normalized = str_ends_with($type, '_WEBHOOK')
+                ? str_replace('_WEBHOOK', '', $type)
+                : $type;
+
+            switch ($normalized) {
                 case 'PAYMENT_SUCCESS':
                     $this->handlePaymentSuccess($eventData);
                     break;
@@ -206,8 +217,8 @@ class PaymentController extends Controller
      */
     protected function handlePaymentSuccess(object $eventData): void
     {
-        $orderId = $eventData->order_id ?? null;
-        $paymentId = $eventData->payment_id ?? $eventData->cf_payment_id ?? null;
+        $orderId = $this->webhookOrderId($eventData);
+        $paymentId = $this->webhookPaymentId($eventData);
 
         if (! $orderId) {
             Log::warning('Cashfree webhook: PAYMENT_SUCCESS missing order_id');
@@ -223,16 +234,31 @@ class PaymentController extends Controller
             return;
         }
 
-        // Update booking status
-        $booking->update([
-            'payment_status' => 'paid',
-            'status' => 'pending', // Awaiting operator assignment
-            'payment_id' => $paymentId,
-            'paid_at' => now(),
-        ]);
+        // Retries and duplicate deliveries must not re-run side effects.
+        if ($booking->payment_status === 'paid') {
+            Log::info('Cashfree webhook: PAYMENT_SUCCESS already processed', [
+                'booking_id' => $booking->id,
+                'tracking_code' => $booking->tracking_code,
+            ]);
 
-        // Generate and store receipt
-        app(ReceiptService::class)->generateAndStoreReceipt($booking);
+            return;
+        }
+
+        $amount = $this->webhookAmount($eventData);
+        $currency = $this->webhookCurrency($eventData);
+
+        if (! $this->amountMatchesBooking($booking, $amount, $currency)) {
+            Log::warning('Cashfree webhook: PAYMENT_SUCCESS amount/currency mismatch', [
+                'booking_id' => $booking->id,
+                'expected_amount' => $booking->total_amount,
+                'received_amount' => $amount,
+                'received_currency' => $currency,
+            ]);
+
+            return;
+        }
+
+        $this->markBookingPaid($booking, $paymentId);
 
         Log::info('Payment success processed via webhook', [
             'booking_id' => $booking->id,
@@ -246,7 +272,7 @@ class PaymentController extends Controller
      */
     protected function handlePaymentFailed(object $eventData): void
     {
-        $orderId = $eventData->order_id ?? null;
+        $orderId = $this->webhookOrderId($eventData);
 
         if (! $orderId) {
             return;
@@ -254,14 +280,14 @@ class PaymentController extends Controller
 
         $booking = Booking::where('cashfree_order_id', $orderId)->first();
 
-        if (! $booking) {
+        // Never downgrade a settled booking, and ignore duplicate failures.
+        if (! $booking || $booking->payment_status === 'paid' || $booking->payment_status === 'failed') {
             return;
         }
 
-        $booking->update([
-            'payment_status' => 'failed',
-            'status' => 'payment_failed',
-        ]);
+        // status is a workflow enum (pending/approved/rejected/completed); it
+        // must never receive gateway values. Payment state lives in payment_status.
+        $booking->update(['payment_status' => 'failed']);
 
         Log::info('Payment failed processed via webhook', [
             'booking_id' => $booking->id,
@@ -291,7 +317,7 @@ class PaymentController extends Controller
      */
     protected function handleOrderExpired(object $eventData): void
     {
-        $orderId = $eventData->order_id ?? null;
+        $orderId = $this->webhookOrderId($eventData);
 
         if (! $orderId) {
             return;
@@ -299,19 +325,147 @@ class PaymentController extends Controller
 
         $booking = Booking::where('cashfree_order_id', $orderId)->first();
 
-        if (! $booking) {
+        if (! $booking || $booking->payment_status === 'paid' || $booking->payment_status === 'expired') {
             return;
         }
 
-        $booking->update([
-            'payment_status' => 'expired',
-            'status' => 'payment_expired',
-        ]);
+        // Keep the workflow status valid; only payment_status reflects expiry.
+        $booking->update(['payment_status' => 'expired']);
 
         Log::info('Order expired processed via webhook', [
             'booking_id' => $booking->id,
             'tracking_code' => $booking->tracking_code,
         ]);
+    }
+
+    /**
+     * Resolve the order id from a Cashfree webhook payload.
+     */
+    protected function webhookOrderId(object $eventData): ?string
+    {
+        $orderId = $eventData->data->order->order_id
+            ?? $eventData->order_id
+            ?? null;
+
+        return $orderId === null ? null : (string) $orderId;
+    }
+
+    /**
+     * Resolve the payment id from a Cashfree webhook payload.
+     */
+    protected function webhookPaymentId(object $eventData): ?string
+    {
+        $paymentId = $eventData->data->payment->cf_payment_id
+            ?? $eventData->data->payment->payment_id
+            ?? $eventData->payment_id
+            ?? $eventData->cf_payment_id
+            ?? null;
+
+        return $paymentId === null ? null : (string) $paymentId;
+    }
+
+    /**
+     * Resolve the paid amount from a Cashfree webhook payload.
+     */
+    protected function webhookAmount(object $eventData): ?float
+    {
+        $amount = $eventData->data->payment->payment_amount
+            ?? $eventData->data->order->order_amount
+            ?? $eventData->payment_amount
+            ?? $eventData->order_amount
+            ?? null;
+
+        return $amount === null ? null : (float) $amount;
+    }
+
+    /**
+     * Resolve the currency from a Cashfree webhook payload.
+     */
+    protected function webhookCurrency(object $eventData): ?string
+    {
+        $currency = $eventData->data->payment->payment_currency
+            ?? $eventData->data->order->order_currency
+            ?? $eventData->payment_currency
+            ?? $eventData->order_currency
+            ?? null;
+
+        return $currency === null ? null : (string) $currency;
+    }
+
+    /**
+     * Confirm a payment server-to-server so a crafted return URL cannot mark
+     * an order as paid.
+     */
+    protected function reconcilePaymentStatus(Booking $booking, string $paymentId): void
+    {
+        if (! $booking->cashfree_order_id) {
+            return;
+        }
+
+        try {
+            $status = $this->cashfreeService->fetchPaymentStatus($booking->cashfree_order_id, $paymentId);
+        } catch (\Exception $e) {
+            Log::warning('Cashfree return: unable to verify payment status', [
+                'booking_id' => $booking->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return;
+        }
+
+        if (($status['payment_status'] ?? null) !== 'SUCCESS') {
+            return;
+        }
+
+        if (! $this->amountMatchesBooking($booking, $status['payment_amount'] ?? null, null)) {
+            Log::warning('Cashfree return: payment amount mismatch', [
+                'booking_id' => $booking->id,
+                'expected_amount' => $booking->total_amount,
+                'received_amount' => $status['payment_amount'] ?? null,
+            ]);
+
+            return;
+        }
+
+        $this->markBookingPaid($booking, (string) ($status['payment_id'] ?? $paymentId));
+    }
+
+    /**
+     * Mark a booking paid exactly once and ensure its receipt exists.
+     */
+    protected function markBookingPaid(Booking $booking, ?string $paymentId): void
+    {
+        DB::transaction(function () use ($booking, $paymentId): void {
+            $lockedBooking = Booking::whereKey($booking->id)->lockForUpdate()->first();
+
+            if (! $lockedBooking || $lockedBooking->payment_status === 'paid') {
+                return;
+            }
+
+            $lockedBooking->update([
+                'payment_status' => 'paid',
+                'payment_id' => $paymentId,
+                'paid_at' => now(),
+            ]);
+
+            $this->receiptService->generateAndStoreReceipt($lockedBooking);
+        });
+    }
+
+    /**
+     * Ensure the gateway amount and currency match the booking.
+     */
+    protected function amountMatchesBooking(Booking $booking, mixed $amount, ?string $currency): bool
+    {
+        if ($amount !== null && abs((float) $amount - (float) $booking->total_amount) > 0.009) {
+            return false;
+        }
+
+        if ($currency !== null && strtoupper($currency) !== 'INR') {
+            return false;
+        }
+
+        return true;
     }
 
     /**

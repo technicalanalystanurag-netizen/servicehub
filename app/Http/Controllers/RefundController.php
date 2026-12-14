@@ -78,7 +78,6 @@ class RefundController extends Controller
                     'status' => $refund->status,
                     'status_label' => RefundService::REFUND_STATUS[$refund->status] ?? $refund->status,
                     'requested_at' => $refund->requested_at?->toISOString(),
-                    'status_label' => RefundService::REFUND_STATUS[$refund->status] ?? $refund->status,
                 ];
             }),
             'pagination' => [

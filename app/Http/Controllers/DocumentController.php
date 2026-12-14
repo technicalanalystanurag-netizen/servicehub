@@ -39,6 +39,10 @@ class DocumentController extends Controller implements HasMiddleware
             abort(403, 'Invalid or expired document link');
         }
 
+        if ($this->isSignatureRevoked($request)) {
+            abort(403, 'This document link has been revoked');
+        }
+
         // Additional authorization: check if user has access to this document
         if (! $this->authorizeDocumentAccess($request, $encrypted_path)) {
             abort(403, 'Unauthorized to access this document');
@@ -62,6 +66,10 @@ class DocumentController extends Controller implements HasMiddleware
     {
         if (! $request->hasValidSignature()) {
             abort(403, 'Invalid or expired document link');
+        }
+
+        if ($this->isSignatureRevoked($request)) {
+            abort(403, 'This document link has been revoked');
         }
 
         if (! $this->authorizeDocumentAccess($request, $encrypted_path)) {
@@ -121,6 +129,7 @@ class DocumentController extends Controller implements HasMiddleware
     {
         $request->validate([
             'encrypted_path' => ['required', 'string'],
+            'signature' => ['required', 'string'],
         ]);
 
         $encryptedPath = $request->input('encrypted_path');
@@ -130,12 +139,27 @@ class DocumentController extends Controller implements HasMiddleware
         }
 
         // Store revoked signature in cache with TTL matching max signature lifetime
-        $signature = $request->query('signature');
-        if ($signature) {
-            cache()->put("revoked_document_signature:{$signature}", true, now()->addHours(24));
-        }
+        cache()->put(
+            "revoked_document_signature:{$request->input('signature')}",
+            true,
+            now()->addHours(24)
+        );
 
         return response()->json(['message' => 'Signed URL revoked']);
+    }
+
+    /**
+     * Determine whether the signature on the current request was revoked.
+     */
+    protected function isSignatureRevoked(Request $request): bool
+    {
+        $signature = (string) $request->query('signature', '');
+
+        if ($signature === '') {
+            return false;
+        }
+
+        return cache()->has("revoked_document_signature:{$signature}");
     }
 
     /**
@@ -157,7 +181,7 @@ class DocumentController extends Controller implements HasMiddleware
         $bookingId = $pathParts[0];
 
         // Admin has full access
-        if ($request->user() && $request->user()->hasRole('admin')) {
+        if ($request->user() && $request->user()->isAdmin()) {
             return true;
         }
 

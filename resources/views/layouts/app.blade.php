@@ -10,35 +10,22 @@
     <title>{{ config('app.name', 'Digital Cafe Online') }}</title>
     <link rel="icon" type="image/png" href="{{ asset(config('ui.brand.logo', 'images/service_hub_logo.png')) }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js" defer></script>
+    <script src="https://unpkg.com/lucide@1.91.0/dist/umd/lucide.min.js" defer></script>
     <script src="{{ asset('js/consent.js') }}" defer></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <style>
-        :root {
-            --saas-navy: #1e3a8a;
-            --saas-orange: #f59e0b;
-            --saas-orange-dark: #d97706;
-            --saas-surface: #ffffff;
-            --saas-bg: #f8fafc;
-            --saas-border: #e2e8f0;
-            --saas-slate: #64748b;
-            --saas-navy-muted: #475569;
-            --terracotta: #e07a5f;
-            --forest: #2d6a4f;
-            --ink: #0f172a;
-            --parchment-100: #f8fafc;
-        }
-        .font-sans { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
-        .font-serif-display { font-family: 'Playfair Display', Georgia, serif; }
-        .glass-panel {
-            background: rgba(255, 255, 255, 0.85);
-            backdrop-filter: blur(12px);
-            border: 1px solid rgba(226, 232, 240, 0.5);
-        }
-    </style>
+    {{-- Fonts are linked here (not @import-ed from CSS) so they are discovered
+         during HTML parse instead of after the stylesheet, and so only the
+         families/weights this app actually renders are downloaded. --}}
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Playfair+Display:wght@600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Patrick+Hand&family=Caveat:wght@600;700&family=Courier+Prime:wght@400;700&display=swap">
 </head>
-<body class="antialiased min-h-screen flex flex-col justify-between bg-parchment-100 text-ink selection:bg-terracotta/30 selection:text-ink font-sans">
+<body class="min-h-screen flex flex-col justify-between bg-parchment-100 text-ink font-sans text-base leading-relaxed antialiased [text-rendering:optimizeLegibility] selection:bg-saas-orange/25 selection:text-saas-navy">
+
+    <!-- Skip to content link -->
+    <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-saas-navy focus:text-white focus:rounded-lg">
+        Skip to main content
+    </a>
+
 @if(app()->environment('qa'))
     <div role="status" class="w-full bg-amber-400 px-4 py-1.5 text-center text-xs font-bold uppercase tracking-wide text-black">
         QA TEST MODE — synthetic data and prices only. No official submissions, real messages, or payments. Never upload real identity documents.
@@ -46,12 +33,15 @@
 @endif
 
 @php
-    $isAdmin = auth()->check() && auth()->user()->isAdmin();
+    // Resolve guards explicitly: the default guard changes while a provider is
+    // authenticated, so auth()->user() must not be assumed to be a web user.
+    $webUser = auth()->guard('web')->user();
+    $isAdmin = $webUser !== null && $webUser->isAdmin();
     $isProvider = auth()->guard('provider')->check();
     $pendingRequestCount = $isAdmin ? \App\Models\Booking::where('status', 'pending')->count() : 0;
 @endphp
 
-@if(!auth()->check() && !auth()->guard('provider')->check() && !session('operator_id'))
+@if($webUser === null && ! $isProvider && ! session('operator_id'))
     @include('components.consent-banner')
 @endif
 
@@ -94,9 +84,9 @@
 
             <div class="mt-6 shrink-0 border-t border-ink/20 pt-5">
                 <a href="{{ route('profile.edit') }}" class="flex items-center gap-3" data-menu-close>
-                    <x-avatar :user="auth()->user()" size="h-11 w-11" />
+                    <x-avatar :user="$webUser" size="h-11 w-11" />
                     <span>
-                        <span class="block text-sm font-semibold font-hand text-white lg:text-ink">{{ auth()->user()->name }}</span>
+                        <span class="block text-sm font-semibold font-hand text-white lg:text-ink">{{ $webUser->name }}</span>
                         <span class="mt-1 block text-xs text-ink-muted">Administrator</span>
                     </span>
                 </a>
@@ -141,14 +131,14 @@
                     </a>
                     <span class="border-2 border-ink bg-parchment-100 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Admin</span>
                     <a href="{{ route('profile.edit') }}" class="hidden items-center gap-2 sm:flex">
-                        <x-avatar :user="auth()->user()" size="h-10 w-10" />
-                        <span class="text-sm font-semibold font-hand text-ink">{{ auth()->user()->name }}</span>
+                        <x-avatar :user="$webUser" size="h-10 w-10" />
+                        <span class="text-sm font-semibold font-hand text-ink">{{ $webUser->name }}</span>
                     </a>
                 </div>
             </div>
         </header>
 
-        <main class="px-5 py-8 sm:px-8">
+        <main id="main-content" class="px-5 py-8 sm:px-8">
             @include('partials.flash')
             @yield('content')
         </main>
@@ -182,7 +172,7 @@
             @include('partials.ink-components', ['mobileDrawer' => true])
         </header>
 
-        <main class="flex-1">
+        <main id="main-content" class="flex-1">
             @if(session('success') || session('error'))
                 <div class="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
                     @include('partials.flash')
@@ -201,34 +191,35 @@
     <div class="min-h-screen bg-saas-bg flex flex-col">
 
         {{-- Top Notice Pill (Desktop Only) --}}
-        <header class="hidden md:block w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 pb-1">
-            <x-notice-pill>Notice: Browse digital services for Kanpur. Availability, fees and document requirements are confirmed before booking.</x-notice-pill>
+        <header class="hidden md:block w-full max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 2xl:px-16 pt-3 pb-1">
+            <x-notice-pill>Ab cyber cafe ke chakkar lagana band 🚫 — Phone se saare online forms, IDs aur certificates error-free bhara&shy;waein. Fees ₹20 se start.</x-notice-pill>
         </header>
 
         {{-- Customer Top Navigation Bar --}}
         <nav id="customerNavBar" class="w-full bg-white/95 border-b border-saas-border/30 backdrop-blur-md sticky top-0 z-40 shadow-sm shadow-saas-navy/10">
-            <div class="max-w-7xl mx-auto flex items-center justify-between gap-3 px-4 py-3 sm:gap-4 sm:px-6 sm:py-4 lg:px-8">
+            <div class="max-w-screen-2xl mx-auto flex items-center justify-between gap-3 px-4 py-3 sm:gap-4 sm:px-6 sm:py-4 lg:px-8 xl:px-12 2xl:px-16">
 
                 {{-- Brand Logo --}}
                 <a href="{{ route('home') }}" class="flex min-w-0 shrink-0 items-center gap-2.5 group cursor-pointer" title="Digital Cafe Online - Your Online Service Desk">
                     <img src="{{ asset(config('ui.brand.logo', 'images/service_hub_logo.png')) }}" alt="{{ config('ui.brand.name', 'Digital Cafe Online') }}" loading="eager" width="40" height="40" class="h-9 sm:h-10 w-auto shrink-0 object-contain transition-transform duration-200 group-hover:scale-105">
-                    <span class="font-serif-display font-bold text-base leading-none text-ink whitespace-nowrap">{{ config('ui.brand.name', 'Digital Cafe Online') }}</span>
+                    <span class="font-display font-bold text-base leading-none text-ink whitespace-nowrap">{{ config('ui.brand.name', 'Digital Cafe Online') }}</span>
                 </a>
 
                 {{-- Desktop Nav Links --}}
                 <div class="hidden xl:flex items-center gap-0 whitespace-nowrap font-sans text-sm font-medium text-ink-light">
                     @auth
-                        <a href="{{ route('dashboard') }}" class="nav-link whitespace-nowrap hover:text-saas-orange transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Dashboard</a>
-                        <a href="{{ route('services.catalog') }}" class="nav-link whitespace-nowrap hover:text-saas-orange transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Services</a>
-                        <a href="{{ route('bookings.index') }}" class="nav-link whitespace-nowrap hover:text-saas-orange transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">My Bookings</a>
+                        <a href="{{ route('dashboard') }}" class="nav-link whitespace-nowrap hover:text-saas-orange-text transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Dashboard</a>
+                        <a href="{{ route('services.catalog') }}" class="nav-link whitespace-nowrap hover:text-saas-orange-text transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Services</a>
+                        <a href="{{ route('bookings.index') }}" class="nav-link whitespace-nowrap hover:text-saas-orange-text transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">My Bookings</a>
                     @else
-                        <a href="{{ route('home') }}" class="nav-link whitespace-nowrap hover:text-saas-orange transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Home</a>
-                        <a href="{{ route('services.catalog') }}" class="nav-link whitespace-nowrap hover:text-saas-orange transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Services</a>
+                        <a href="{{ route('home') }}" class="nav-link whitespace-nowrap hover:text-saas-orange-text transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Home</a>
+                        <a href="{{ route('services.catalog') }}" class="nav-link whitespace-nowrap hover:text-saas-orange-text transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Services</a>
                     @endauth
-                    <button onclick="focusHeroCustomInput()" class="nav-link whitespace-nowrap hover:text-saas-orange transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Custom Tasks</button>
-                    <a href="{{ route('services.catalog') }}#howItWorksSection" class="nav-link whitespace-nowrap hover:text-saas-orange transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">How It Works</a>
-                    <a href="{{ route('services.catalog') }}#servicesCatalog" class="nav-link whitespace-nowrap hover:text-saas-orange transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Services & Rates</a>
-                    <a href="{{ route('home') }}#customerReviewsSection" class="nav-link whitespace-nowrap hover:text-saas-orange transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Reviews</a>
+                    <button onclick="focusHeroCustomInput()" class="nav-link whitespace-nowrap hover:text-saas-orange-text transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Custom Tasks</button>
+                    <a href="{{ route('services.catalog') }}#howItWorksSection" class="nav-link whitespace-nowrap hover:text-saas-orange-text transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">How It Works</a>
+                    <a href="{{ route('services.catalog') }}#servicesCatalog" class="nav-link whitespace-nowrap hover:text-saas-orange-text transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Services &amp; Rates</a>
+                    <a href="{{ route('home') }}#customerReviewsSection" class="nav-link whitespace-nowrap hover:text-saas-orange-text transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Reviews</a>
+                    <a href="{{ route('orders.track') }}" class="nav-link whitespace-nowrap hover:text-saas-orange-text transition-colors px-1.5 2xl:px-2 py-2 rounded-lg text-sm font-medium">Track Order</a>
                 </div>
 
                 {{-- Action Buttons & Mobile Hamburger --}}
@@ -242,11 +233,11 @@
                         <x-language-selector />
                     </span>
 
-                    @auth
+                    @if($webUser)
                         <a href="{{ route('dashboard') }}" class="hidden sm:inline-flex btn-primary text-xs sm:text-sm px-4 py-2.5">Dashboard</a>
                         <a href="{{ route('profile.edit') }}" class="hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl border border-saas-border hover:bg-saas-bg transition-all duration-200">
-                            <x-avatar :user="auth()->user()" size="h-6 w-6" />
-                            <span class="font-sans font-medium text-xs sm:text-sm text-ink whitespace-nowrap">{{ auth()->user()->name }}</span>
+                            <x-avatar :user="$webUser" size="h-6 w-6" />
+                            <span class="font-sans font-medium text-xs sm:text-sm text-ink whitespace-nowrap">{{ $webUser->name }}</span>
                         </a>
                         <form method="POST" action="{{ route('logout') }}" class="hidden sm:inline">
                             @csrf
@@ -255,7 +246,7 @@
                     @else
                         <a href="{{ route('login') }}" class="hidden sm:inline-flex btn-outline text-xs sm:text-sm px-3 py-2.5">Login</a>
                         <a href="{{ route('register') }}" class="hidden sm:inline-flex btn-primary text-xs sm:text-sm px-3 py-2.5">Register</a>
-                    @endauth
+                    @endif
 
                     <button type="button" class="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-saas-border text-ink transition-colors hover:bg-saas-bg xl:hidden" data-mobile-open aria-label="Open navigation menu" aria-controls="mobileNavDrawer" aria-expanded="false">
                         <i data-lucide="menu" class="w-5 h-5"></i>
@@ -267,9 +258,9 @@
         {{-- Mobile Navigation Drawer --}}
         @include('partials.ink-components', ['mobileDrawer' => true])
 
-        <main class="w-full flex-col flex-1">
+        <main id="main-content" class="w-full flex-col flex-1">
             @if(session('success') || session('error'))
-                <div class="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
+                <div class="mx-auto max-w-screen-2xl px-4 py-4 sm:px-6 lg:px-8 xl:px-12 2xl:px-16">
                     @include('partials.flash')
                 </div>
             @endif
@@ -298,7 +289,7 @@
     <div class="relative w-full max-w-md rounded-2xl border border-saas-border bg-white p-6 shadow-2xl" onclick="event.stopPropagation()">
         <button type="button" onclick="closeTrackModal()" aria-label="Close tracking dialog" class="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full border border-saas-border bg-saas-bg font-semibold text-saas-navy transition-colors hover:bg-saas-orange hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-saas-orange">✕</button>
         <div class="text-center mb-4">
-            <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-saas-orange/10 text-saas-orange">
+            <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-saas-orange/10 text-saas-orange-text">
                 <i data-lucide="search" class="h-6 w-6" aria-hidden="true"></i>
             </div>
             <h3 id="trackModalTitle" class="mt-3 font-display text-2xl font-bold text-saas-navy">Track your order</h3>
@@ -314,7 +305,7 @@
                 <i data-lucide="arrow-right" class="h-4 w-4" aria-hidden="true"></i>
             </button>
         </div>
-        <p class="mt-4 text-center text-xs text-saas-slate">Don’t have a code? <a href="{{ route('services.catalog') }}" class="font-semibold text-saas-orange underline underline-offset-2 hover:text-saas-orange-dark">Browse services</a></p>
+        <p class="mt-4 text-center text-xs text-saas-slate">Don’t have a code? <a href="{{ route('services.catalog') }}" class="font-semibold text-saas-orange-text underline underline-offset-2 hover:text-saas-orange-dark">Browse services</a></p>
     </div>
 </div>
 

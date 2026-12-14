@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\Handler;
 use App\Http\Middleware\ActiveProviderMiddleware;
 use App\Http\Middleware\AdminMiddleware;
 use App\Http\Middleware\EnsureEmailIsVerified;
@@ -7,6 +8,7 @@ use App\Http\Middleware\LocalizationMiddleware;
 use App\Http\Middleware\OperatorMiddleware;
 use App\Http\Middleware\RateLimitPublicEndpoints;
 use App\Http\Middleware\SecurityHeaders;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -42,10 +44,23 @@ $application = Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             LocalizationMiddleware::class,
         ]);
+
+        // Cashfree signs every webhook; CSRF tokens cannot be sent by the gateway.
+        $middleware->validateCsrfTokens(except: [
+            'payment/webhook',
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //
     })->create();
+
+// Laravel 12 binds the framework exception handler inside withExceptions(), so
+// the application handler has to be rebound after the application is created.
+// It owns the API error envelope, the 429 shape and private error-log context.
+$application->singleton(
+    ExceptionHandler::class,
+    Handler::class,
+);
 
 $qaStorageRoot = getenv('QA_STORAGE_ROOT');
 if ($qaStorageRoot !== false && $qaStorageRoot !== '') {

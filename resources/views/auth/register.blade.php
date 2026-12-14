@@ -62,7 +62,7 @@
                 </div>
 
                 {{-- Submit --}}
-                <button type="submit" class="w-full bg-terracotta hover:bg-terracotta-dark text-white font-hand text-base font-bold py-3.5 rounded-xl border-2 border-ink shadow-ink wobbly-btn transition-colors">
+                <button type="submit" class="w-full bg-saas-navy hover:opacity-90 text-white font-hand text-base font-bold py-3.5 rounded-xl border-2 border-ink shadow-ink wobbly-btn transition-colors">
                     Create Account
                 </button>
             </form>
@@ -71,7 +71,7 @@
             <div class="mt-8 text-center">
                 <p class="font-hand text-sm text-ink-muted">
                     Already have an account?
-                    <a href="{{ route('login') }}" class="text-terracotta hover:underline font-bold ml-1">Sign in</a>
+                    <a href="{{ route('login') }}" class="text-saas-navy hover:underline font-bold ml-1">Sign in</a>
                 </p>
             </div>
 
@@ -79,9 +79,9 @@
             <div class="mt-6 text-center">
                 <p class="text-xs font-hand text-ink-muted">
                     By creating an account, you agree to our
-                    <a href="{{ route('terms') }}" class="text-terracotta hover:underline">Terms of Service</a>
+                    <a href="{{ route('terms') }}" class="text-saas-navy hover:underline">Terms of Service</a>
                     and
-                    <a href="{{ route('privacy') }}" class="text-terracotta hover:underline">Privacy Policy</a>.
+                    <a href="{{ route('privacy') }}" class="text-saas-navy hover:underline">Privacy Policy</a>.
                 </p>
             </div>
         </div>

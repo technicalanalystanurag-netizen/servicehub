@@ -1,0 +1,339 @@
+{
+    "openapi": "3.0.0",
+    "info": {
+        "title": "ServiceHub API",
+        "description": "ServiceHub API Documentation - Digital Cafe Online Services",
+        "contact": {
+            "name": "ServiceHub Support",
+            "url": "https://servicehub.in",
+            "email": "support@servicehub.in"
+        },
+        "license": {
+            "name": "MIT License",
+            "url": "https://opensource.org/licenses/MIT"
+        },
+        "version": "1.0.0"
+    },
+    "servers": [
+        {
+            "url": "http://my-default-host.com",
+            "description": "ServiceHub API Server"
+        }
+    ],
+    "paths": {
+        "/services": {
+            "get": {
+                "tags": [
+                    "Services"
+                ],
+                "summary": "Get service catalog with filters",
+                "description": "Get paginated list of services with optional category, search, and price filters",
+                "operationId": "getServiceCatalog",
+                "parameters": [
+                    {
+                        "name": "category",
+                        "in": "query",
+                        "description": "Filter by category slug",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 120
+                        }
+                    },
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "description": "Search query for service name, description, or Hindi name",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 120
+                        }
+                    },
+                    {
+                        "name": "min_price",
+                        "in": "query",
+                        "description": "Minimum cafe service charge",
+                        "schema": {
+                            "type": "number",
+                            "format": "float",
+                            "minimum": 0
+                        }
+                    },
+                    {
+                        "name": "max_price",
+                        "in": "query",
+                        "description": "Maximum cafe service charge",
+                        "schema": {
+                            "type": "number",
+                            "format": "float",
+                            "minimum": 0
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful response with paginated services"
+                    },
+                    "400": {
+                        "description": "Invalid price range"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": [],
+                        "api_key": []
+                    }
+                ]
+            }
+        },
+        "/services/categories/{category}/hub": {
+            "get": {
+                "tags": [
+                    "Services"
+                ],
+                "summary": "Get enhanced category hub page",
+                "description": "Get enhanced category page with sorting options and related categories",
+                "operationId": "getCategoryHub",
+                "parameters": [
+                    {
+                        "name": "category",
+                        "in": "path",
+                        "description": "Category slug",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "description": "Sort order: featured, price_asc, price_desc, name_asc, name_desc",
+                        "schema": {
+                            "type": "string",
+                            "default": "featured",
+                            "enum": [
+                                "featured",
+                                "price_asc",
+                                "price_desc",
+                                "name_asc",
+                                "name_desc"
+                            ]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Enhanced category hub with services and sorting"
+                    },
+                    "404": {
+                        "description": "Category not found or inactive"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": [],
+                        "api_key": []
+                    }
+                ]
+            }
+        },
+        "/services/{service}": {
+            "get": {
+                "tags": [
+                    "Services"
+                ],
+                "summary": "Get service details",
+                "description": "Get detailed information about a specific service including pricing, documents, and application process",
+                "operationId": "getServiceDetails",
+                "parameters": [
+                    {
+                        "name": "service",
+                        "in": "path",
+                        "description": "Service slug",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Service details with pricing and document requirements"
+                    },
+                    "404": {
+                        "description": "Service not found or not publicly available"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": [],
+                        "api_key": []
+                    }
+                ]
+            }
+        },
+        "/services/{service}/apply": {
+            "get": {
+                "tags": [
+                    "Bookings"
+                ],
+                "summary": "Show service application form",
+                "description": "Display the application form for a service with fee breakdown",
+                "operationId": "showServiceApply",
+                "parameters": [
+                    {
+                        "name": "service",
+                        "in": "path",
+                        "description": "Service slug",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Application form with fee breakdown"
+                    },
+                    "404": {
+                        "description": "Service not found or not available"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": [],
+                        "api_key": []
+                    }
+                ]
+            },
+            "post": {
+                "tags": [
+                    "Bookings"
+                ],
+                "summary": "Submit service application",
+                "description": "Create a new service booking with document uploads",
+                "operationId": "createBooking",
+                "parameters": [
+                    {
+                        "name": "service",
+                        "in": "path",
+                        "description": "Service slug",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "required": [
+                                    "customer_name",
+                                    "whatsapp_number",
+                                    "booking_date",
+                                    "booking_time"
+                                ],
+                                "properties": {
+                                    "customer_name": {
+                                        "type": "string",
+                                        "maxLength": 255,
+                                        "example": "Rajesh Kumar"
+                                    },
+                                    "whatsapp_number": {
+                                        "type": "string",
+                                        "maxLength": 20,
+                                        "example": "9876543210"
+                                    },
+                                    "customer_email": {
+                                        "type": "string",
+                                        "format": "email",
+                                        "example": "rajesh@example.com"
+                                    },
+                                    "customer_notes": {
+                                        "type": "string",
+                                        "maxLength": 2000,
+                                        "example": "Please process urgently"
+                                    },
+                                    "booking_date": {
+                                        "type": "string",
+                                        "format": "date",
+                                        "example": "2026-12-20"
+                                    },
+                                    "booking_time": {
+                                        "type": "string",
+                                        "format": "time",
+                                        "example": "10:30"
+                                    },
+                                    "documents": {
+                                        "description": "Document files (JPG, PNG, PDF) max 25MB each",
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string",
+                                            "format": "binary"
+                                        }
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Booking created successfully with tracking code"
+                    },
+                    "400": {
+                        "description": "Validation error"
+                    },
+                    "404": {
+                        "description": "Service not found or not available"
+                    },
+                    "422": {
+                        "description": "Validation failed"
+                    }
+                },
+                "security": [
+                    {
+                        "sanctum": [],
+                        "api_key": []
+                    }
+                ]
+            }
+        }
+    },
+    "components": {
+        "securitySchemes": {
+            "sanctum": {
+                "type": "http",
+                "description": "Laravel Sanctum token authentication. Enter token in format: Bearer <token>",
+                "scheme": "bearer",
+                "bearerFormat": "JWT"
+            },
+            "api_key": {
+                "type": "apiKey",
+                "description": "API Key authentication",
+                "name": "X-API-Key",
+                "in": "header"
+            }
+        }
+    },
+    "tags": [
+        {
+            "name": "Services",
+            "description": "Services"
+        },
+        {
+            "name": "Bookings",
+            "description": "Bookings"
+        }
+    ],
+    "security": [
+        {
+            "sanctum": []
+        },
+        {
+            "api_key": []
+        }
+    ]
+}

@@ -59,7 +59,7 @@
             <li><strong>No Monetization:</strong> We never sell, rent, or monetize citizen data. Your documents are never used for advertising or profiling.</li>
         </ul>
         <p class="text-saas-slate leading-relaxed mt-4">
-            You can request immediate deletion at any time via our <a href="{{ route('data.deletion') }}" class="text-saas-orange hover:underline">Data Deletion Portal</a>.
+            You can request immediate deletion at any time via our <a href="{{ route('data.deletion') }}" class="text-saas-orange-text hover:underline">Data Deletion Portal</a>.
         </p>
     </section>
 
@@ -86,11 +86,11 @@
             <li><strong>Functional (Optional):</strong> Facebook SDK for login/sharing, chat widget</li>
         </ul>
         <p class="text-saas-slate leading-relaxed mt-4">
-            You can manage your preferences anytime via the Consent Banner or our <a href="{{ route('privacy') }}" class="text-saas-orange hover:underline">Cookie Policy</a>.
+            You can manage your preferences anytime via the Consent Banner or our <a href="{{ route('privacy') }}" class="text-saas-orange-text hover:underline">Cookie Policy</a>.
             Opt-out links: 
-            <a href="https://www.google.com/settings/ads" class="text-saas-orange hover:underline" target="_blank" rel="noopener">Google Ads Settings</a>, 
-            <a href="https://www.aboutads.info/choices/" class="text-saas-orange hover:underline" target="_blank">About Ads Choices</a>, 
-            <a href="https://optout.networkadvertising.org" class="text-saas-orange hover:underline" target="_blank">Network Advertising Opt-out</a>.
+            <a href="https://www.google.com/settings/ads" class="text-saas-orange-text hover:underline" target="_blank" rel="noopener">Google Ads Settings</a>, 
+            <a href="https://www.aboutads.info/choices/" class="text-saas-orange-text hover:underline" target="_blank">About Ads Choices</a>, 
+            <a href="https://optout.networkadvertising.org" class="text-saas-orange-text hover:underline" target="_blank">Network Advertising Opt-out</a>.
         </p>
     </section>
 
@@ -115,7 +115,7 @@
         <ul class="list-disc list-inside space-y-2 text-saas-slate">
             <li><strong>Right to Access:</strong> Request a copy of your personal data</li>
             <li><strong>Right to Correction:</strong> Update inaccurate or incomplete data</li>
-            <li><strong>Right to Erasure:</strong> Request deletion via our <a href="{{ route('data.deletion') }}" class="text-saas-orange hover:underline">Data Deletion Portal</a></li>
+            <li><strong>Right to Erasure:</strong> Request deletion via our <a href="{{ route('data.deletion') }}" class="text-saas-orange-text hover:underline">Data Deletion Portal</a></li>
             <li><strong>Right to Portability:</strong> Receive your data in a structured format</li>
             <li><strong>Right to Object:</strong> Opt out of processing for marketing/analytics</li>
             <li><strong>Right to Withdraw Consent:</strong> At any time, without affecting prior processing</li>

@@ -6,12 +6,13 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $statusText }} - Digital Cafe Online</title>
     <link rel="icon" type="image/png" href="{{ asset('images/service_hub_logo.png') }}">
-    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js" defer></script>
+    <script src="https://unpkg.com/lucide@1.91.0/dist/umd/lucide.min.js" defer></script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         :root {
-            --saas-navy: #1e3a8a;
-            --saas-orange: #f59e0b;
+            --saas-navy: #0f172a;
+            --saas-orange: #f97316;
+            --saas-orange-text: #c2410c;
             --saas-bg: #f8fafc;
             --saas-surface: #ffffff;
             --saas-border: #e2e8f0;
@@ -110,9 +111,9 @@
         }
         .btn-primary {
             background: var(--saas-orange);
-            color: white;
+            color: var(--saas-navy);
         }
-        .btn-primary:hover { background: #d97706; }
+        .btn-primary:hover { background: #ea580c; }
         .btn-secondary {
             background: #f1f5f9;
             color: var(--saas-navy);
@@ -128,7 +129,7 @@
             color: var(--saas-slate);
         }
         .footer a {
-            color: var(--saas-orange);
+            color: var(--saas-orange-text);
             text-decoration: none;
         }
         .footer a:hover { text-decoration: underline; }
@@ -149,8 +150,8 @@
         @if($retryAfter !== null && $retryAfter > 0)
             <div class="retry-info">
                 <p>Please wait before trying again.</p>
-                <span class="countdown" id="countdown">{{ $retryAfterMinutes }}:00</span>
-                <p style="margin-top:8px; font-size: 12px; opacity: 0.8;">Auto-updates every minute</p>
+                <span class="countdown" id="countdown">{{ sprintf('%02d:%02d', intdiv((int) $retryAfter, 60), ((int) $retryAfter) % 60) }}</span>
+                <p style="margin-top:8px; font-size: 12px; opacity: 0.8;">Updates automatically</p>
             </div>
         @endif
 

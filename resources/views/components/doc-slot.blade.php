@@ -15,8 +15,8 @@
         </div>
     </div>
     <div class="flex items-center gap-1.5 flex-shrink-0" id="slot-action-{{ $id }}">
-        <label for="{{ $inputId }}" class="bg-saas-surface hover:bg-saas-bg text-saas-navy font-semibold text-xs px-3 py-1.5 rounded-lg border border-saas-border shadow-sm cursor-pointer flex items-center gap-1 active:scale-95 transition-transform" style="touch-action: manipulation; -webkit-tap-highlight-color: transparent;">
-            <input type="file" id="{{ $inputId }}" name="{{ $id }}" accept="{{ $accept }}" @if($multiple) multiple @endif style="position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; opacity: 0; pointer-events: none;" onchange="handleDocSlotUpload(event, '{{ $id }}')" @if($required) required @endif>
+        <label for="{{ $inputId }}" class="bg-saas-surface hover:bg-saas-bg text-saas-navy font-semibold text-xs px-3 py-1.5 rounded-lg border border-saas-border shadow-sm cursor-pointer flex items-center gap-1 active:scale-95 transition-transform [touch-action:manipulation] [-webkit-tap-highlight-color:transparent]">
+            <input type="file" id="{{ $inputId }}" name="{{ $id }}" accept="{{ $accept }}" @if($multiple) multiple @endif @if($required) required aria-required="true" @endif class="sr-only pointer-events-none" onchange="handleDocSlotUpload(event, '{{ $id }}')">
             <span>{{ $multiple ? '📁 Upload Files' : '📷 Upload Photo/PDF' }}</span>
         </label>
     </div>

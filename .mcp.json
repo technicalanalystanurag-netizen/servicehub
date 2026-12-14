@@ -1,0 +1,50 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\Users\\LENOVO\\Desktop\\AI\\servicehub"]
+    },
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_TOKEN}"
+      }
+    },
+    "memory": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-memory"]
+    },
+    "puppeteer": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-puppeteer"]
+    },
+    "pdf": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-pdf"]
+    },
+    "ghidra": {
+      "command": "npx",
+      "args": ["-y", "@ghidra-mcp/cli"],
+      "env": {
+        "GHIDRA_INSTALL_DIR": "C:/Program Files/Ghidra",
+        "JAVA_HOME": "C:/Program Files/Eclipse Adoptium/jdk-17.0.13.11-hotspot"
+      }
+    },
+    "radare2": {
+      "command": "cmd",
+      "args": ["/c", "set PATH=%PATH%;C:\\bun\\bun-windows-x64 && npx @modular-intelligence/binary-analysis"],
+      "env": {
+        "PATH": "C:\\bun\\bun-windows-x64;%PATH%"
+      }
+    },
+    "shell": {
+      "command": "npx",
+      "args": ["-y", "shell-session-mcp"],
+      "env": {
+        "SHELL": "powershell.exe",
+        "PATH": "C:\\bun\\bun-windows-x64;%PATH%"
+      }
+    }
+  }
+}

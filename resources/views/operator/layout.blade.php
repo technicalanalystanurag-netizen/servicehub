@@ -17,7 +17,7 @@
             <div class="flex justify-between h-16">
                 <div class="flex items-center">
                     <a href="{{ route('operator.dashboard') }}" class="flex items-center gap-2 text-saas-navy font-bold text-lg">
-                        <i data-lucide="hands" class="w-5 h-5 text-saas-orange"></i>
+                        <i data-lucide="hands" class="w-5 h-5 text-saas-orange-text"></i>
                         <span>Operator Portal</span>
                     </a>
                 </div>

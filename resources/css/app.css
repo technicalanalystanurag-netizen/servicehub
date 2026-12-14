@@ -1,88 +1,234 @@
-@import url('https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Kalam:wght@400;700&family=Patrick+Hand&family=Outfit:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap');
-
 @import 'tailwindcss';
-
-/* Component classes used by Blade views. These live here because `@apply` inside a
-   <style> block in the layout is ignored by browsers and never compiled. */
-@layer components {
-    .btn-primary {
-        @apply inline-flex items-center justify-center bg-saas-orange hover:bg-saas-orange-dark text-white font-semibold px-6 py-3 rounded-xl transition-all duration-200 shadow-lg shadow-saas-orange/20;
-    }
-
-    .btn-outline {
-        @apply inline-flex items-center justify-center border-2 border-saas-navy text-saas-navy hover:bg-saas-navy hover:text-white font-semibold px-6 py-3 rounded-xl transition-all duration-200;
-    }
-
-    .card-modern {
-        @apply bg-white border border-saas-border rounded-2xl p-6 hover:shadow-xl hover:shadow-saas-navy/10 transition-all duration-300;
-    }
-}
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
 @source '../**/*.blade.php';
 @source '../**/*.js';
 
+/* ============================================================
+   DESIGN TOKENS — always light mode (force override dark)
+   ============================================================ */
 @theme {
-    --font-hand: "Patrick Hand", "Kalam", cursive;
+    /* Role families (purpose-named; see DESIGN.md §4). */
+    --font-hand: "Patrick Hand", "Noto Sans Devanagari", cursive;
     --font-caveat: "Caveat", cursive;
     --font-kalam: "Kalam", "Noto Sans Devanagari", cursive;
-    --font-mono: "Courier Prime", monospace;
+    --font-mono: "Courier Prime", ui-monospace, monospace;
     --font-sans: "Outfit", "Noto Sans Devanagari", system-ui, sans-serif;
-    --font-hindi: "Kalam", "Noto Sans Devanagari", sans-serif;
+    --font-hindi: "Noto Sans Devanagari", "Outfit", system-ui, sans-serif;
+    /* `saas` is a legacy alias of the UI/body face; prefer `font-sans`. */
+    --font-saas: "Outfit", "Noto Sans Devanagari", system-ui, sans-serif;
+    /* Display = the editorial/service heading voice (pairs with the brand mark). */
+    --font-display: "Playfair Display", Georgia, "Noto Sans Devanagari", serif;
 
-    /* Premium SaaS tokens */
-    --font-saas: "Inter", system-ui, -apple-system, sans-serif;
-    --font-display: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
-
-    --color-saas-bg: #F8FAFC;
-    --color-saas-surface: #FFFFFF;
-    --color-saas-border: #E2E8F0;
+    /* ---- Brand colors — LIGHT MODE ONLY, no dark override ---- */
+    --color-saas-bg:            #F8FAFC;
+    --color-saas-surface:       #FFFFFF;
+    --color-saas-border:        #E2E8F0;
     --color-saas-border-strong: #CBD5E1;
-    --color-saas-navy: #0F172A;
-    --color-saas-navy-light: #1E293B;
-    --color-saas-navy-muted: #334155;
-    --color-saas-slate: #64748B;
-    --color-saas-slate-light: #94A3B8;
-    --color-saas-orange: #F97316;
-    --color-saas-orange-dark: #EA580C;
-    --color-saas-orange-light: #FED7AA;
-    --color-saas-success: #10B981;
-    --color-saas-danger: #EF4444;
-    --color-saas-warning: #F59E0B;
+    --color-saas-navy:          #0F172A;
+    --color-saas-navy-light:    #1E293B;
+    --color-saas-navy-muted:    #334155;
+    --color-saas-slate:         #64748B;
+    --color-saas-slate-light:   #94A3B8;
+    --color-saas-orange:        #F97316;
+    --color-saas-orange-dark:   #EA580C;
+    --color-saas-orange-light:  #FED7AA;
+    /* Text-safe orange (AA on the #F8FAFC / #FFFFFF surfaces).
+       #F97316 only ever used as a background, never as small text. */
+    --color-saas-orange-text:   #C2410C;
+    --color-saas-success:       #10B981;
+    --color-saas-danger:        #EF4444;
+    /* Text-safe red: #EF4444 is 3.8:1 on white, so small error text and
+       required asterisks use this instead. */
+    --color-saas-danger-text:   #B91C1C;
+    --color-saas-warning:       #F59E0B;
 
-    --color-parchment-50: #FDFBF7;
+    --color-parchment-50:  #FDFBF7;
     --color-parchment-100: #FAF5EA;
     --color-parchment-200: #F5ECD7;
     --color-parchment-300: #ECE1C8;
     --color-parchment-400: #D9CBAA;
 
-    --color-ink: #28221D;
-    --color-ink-light: #4E443B;
-    --color-ink-muted: #7B6F63;
-    --color-ink-faint: #5B5148;
+    /* `ink` is a legacy alias of `saas-navy` (same value). New work should use
+       `text-saas-navy`; the alias is kept so existing admin/operator views
+       do not change appearance. Do not diverge these two values. */
+    --color-ink:       #0F172A;
+    --color-ink-light: #1E293B;
+    --color-ink-muted: #64748B;
+    --color-ink-faint: #94A3B8;
 
-    --color-terracotta: #D78252;
+    --color-terracotta:      #D78252;
     --color-terracotta-dark: #BF6B3D;
-    --color-terracotta-light: #EAA982;
+    --color-terracotta-light:#EAA982;
     --color-terracotta-text: #A9512B;
 
-    --color-forest: #264D3B;
+    --color-forest:       #264D3B;
     --color-forest-hover: #1B3A2C;
     --color-forest-light: #3C6B55;
 
-    --color-accentBlue: #7AA8DF;
+    --color-accentBlue:   #7AA8DF;
     --color-accentYellow: #F5C252;
     --color-accentPurple: #B89EE8;
-    --color-accentPink: #F4A8B8;
+    --color-accentPink:   #F4A8B8;
 
-    --shadow-ink-sm: 2px 2px 0px #28221D;
-    --shadow-ink: 3px 3px 0px #28221D;
-    --shadow-ink-md: 4px 4px 0px #28221D;
-    --shadow-ink-lg: 6px 6px 0px #28221D;
+    --shadow-ink-sm: 2px 2px 0px #0F172A;
+    --shadow-ink:    3px 3px 0px #0F172A;
+    --shadow-ink-md: 4px 4px 0px #0F172A;
+    --shadow-ink-lg: 6px 6px 0px #0F172A;
 
-    --radius-xl: 0.75rem;
-    --radius-2xl: 1rem;
-    --radius-3xl: 1.5rem;
+    --radius-xl:   0.75rem;
+    --radius-2xl:  1rem;
+    --radius-3xl:  1.5rem;
     --radius-full: 9999px;
+}
+
+/* ============================================================
+   GLOBAL RESETS (Tailwind-first)
+   ============================================================ */
+@layer base {
+    html, body {
+        @apply overflow-x-hidden;
+        /* Force light color-scheme so dark mode tokens never fire */
+        color-scheme: light;
+    }
+
+    /* Typographic orphans: `pretty` avoids one-word last lines in body copy,
+       `balance` keeps headings from breaking awkwardly. Both are progressive -
+       browsers without support simply wrap normally. */
+    p {
+        @apply text-pretty;
+    }
+    h1, h2, h3, h4, h5, h6 {
+        @apply text-balance leading-[1.15] tracking-[-0.015em];
+    }
+    h1 {
+        @apply tracking-[-0.02em];
+    }
+
+    /* Scroll margin for sticky header (height ~64px + gap) */
+    [id] {
+        @apply scroll-mt-20;
+    }
+
+    /* Browser surfaces: keep defaults on-brand (selection, caret, focus, numbers). */
+    :where(a, button, input, select, textarea, summary, [role="button"]) {
+        @apply accent-saas-orange-dark;
+    }
+    :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+        @apply outline-2 outline-saas-navy outline-offset-2;
+    }
+    :where(input, textarea, select) {
+        @apply caret-saas-navy;
+    }
+    :where(code, pre, kbd, samp, .font-mono, .tabular-nums) {
+        @apply tabular-nums;
+    }
+}
+
+/* Legacy alias: prefer `font-display` (token-generated utility). */
+@utility font-serif-display {
+    font-family: var(--font-display);
+}
+
+/* ============================================================
+   COMPONENT LAYER
+   ============================================================ */
+@layer components {
+
+    /* ---- Layout container ---- */
+    .content-container {
+        @apply mx-auto w-full max-w-screen-2xl px-4 sm:px-6 lg:px-8 xl:px-12 2xl:px-16;
+    }
+
+    .section-wrap {
+        @apply w-full;
+    }
+
+    /* ---- Buttons ----
+       Navy text on orange = 5.0:1. White on #F97316 is 2.8:1, so the primary
+       button never uses white text (DESIGN.md §3 prohibition). */
+    .btn-primary {
+        @apply inline-flex items-center justify-center gap-2
+               bg-saas-orange hover:bg-saas-orange-dark
+               text-saas-navy font-semibold
+               px-6 py-3 rounded-xl
+               transition-all duration-200
+               shadow-sm shadow-saas-navy/10
+               focus-visible:outline focus-visible:outline-2
+               focus-visible:outline-offset-2 focus-visible:outline-saas-navy;
+    }
+
+    .btn-outline {
+        @apply inline-flex items-center justify-center gap-2
+               border-2 border-saas-navy text-saas-navy
+               hover:bg-saas-navy hover:text-white
+               font-semibold px-6 py-3 rounded-xl
+               transition-all duration-200
+               focus-visible:outline focus-visible:outline-2
+               focus-visible:outline-offset-2 focus-visible:outline-saas-navy;
+    }
+
+    /* ---- Cards ---- */
+    .card-modern {
+        @apply bg-white border border-saas-border rounded-2xl p-6
+               hover:shadow-xl hover:shadow-saas-navy/10
+               transition-all duration-300;
+    }
+
+    /* ---- Eyebrow / section label ---- */
+    .eyebrow {
+        @apply text-xs font-bold uppercase tracking-[0.25em] text-saas-orange-text;
+    }
+
+    /* ---- Forms (single source of truth for field markup) ---- */
+    .form-label {
+        @apply mb-1.5 block text-sm font-medium text-saas-navy;
+    }
+
+    .form-input {
+        @apply w-full rounded-xl border border-saas-border bg-white
+               px-4 py-2.5 text-saas-navy placeholder:text-saas-slate
+               transition-all focus:border-saas-orange focus:outline-none
+               focus:ring-2 focus:ring-saas-orange/20;
+    }
+
+    /* Field-level error state; pair with aria-invalid="true" */
+    .form-input-error {
+        @apply border-saas-danger focus:border-saas-danger focus:ring-saas-danger/20;
+    }
+
+    .form-hint {
+        @apply mt-1.5 text-xs text-saas-slate;
+    }
+
+    .form-error {
+        @apply mt-1.5 text-xs font-medium text-saas-danger-text;
+    }
+
+    /* Required-field marker — AA contrast on white/surface backgrounds */
+    .required-mark {
+        @apply font-semibold text-saas-danger-text;
+    }
+}
+
+/* Horizontal scroll strips: use Tailwind utilities in markup ([scrollbar-width:none] [&::-webkit-scrollbar]:hidden). */
+
+/* ============================================================
+   SERVICE CARD GRID — responsive auto-fill
+   ============================================================ */
+.service-grid {
+    display: grid;
+    gap: 1.5rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+}
+
+@media (min-width: 1280px) {
+    .service-grid { grid-template-columns: repeat(4, 1fr); }
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+    .service-grid { grid-template-columns: repeat(3, 1fr); }
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+    .service-grid { grid-template-columns: repeat(2, 1fr); }
 }

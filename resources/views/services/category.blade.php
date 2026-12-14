@@ -1,12 +1,12 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+<div class="content-container py-8">
     <nav aria-label="Breadcrumb" class="mb-6 text-sm text-saas-slate">
         <ol class="flex flex-wrap items-center gap-2">
-            <li><a href="{{ route('home') }}" class="font-medium hover:text-saas-orange">Home</a></li>
+            <li><a href="{{ route('home') }}" class="font-medium hover:text-saas-orange-text">Home</a></li>
             <li aria-hidden="true">/</li>
-            <li><a href="{{ route('services.catalog') }}" class="font-medium hover:text-saas-orange">Services</a></li>
+            <li><a href="{{ route('services.catalog') }}" class="font-medium hover:text-saas-orange-text">Services</a></li>
             <li aria-hidden="true">/</li>
             <li aria-current="page" class="font-semibold text-saas-navy">{{ $category->name }}</li>
         </ol>
@@ -15,7 +15,7 @@
     <header class="overflow-hidden rounded-3xl border border-saas-border bg-white shadow-sm">
         <div class="grid gap-8 p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:p-12">
             <div>
-                <p class="text-sm font-semibold uppercase tracking-[0.2em] text-saas-orange">Service category</p>
+                <p class="text-sm font-semibold uppercase tracking-[0.2em] text-saas-orange-text">Service category</p>
                 <h1 class="mt-3 font-display text-3xl font-bold tracking-tight text-saas-navy sm:text-4xl">
                     <span class="mr-2" aria-hidden="true">{{ $category->emoji }}</span>{{ $category->name }}
                 </h1>
@@ -121,7 +121,7 @@
     </section>
 
     <div class="mt-10 border-t border-saas-border pt-6">
-        <a href="{{ route('services.catalog') }}" class="inline-flex items-center gap-2 text-sm font-semibold text-saas-orange underline-offset-4 hover:underline">
+        <a href="{{ route('services.catalog') }}" class="inline-flex items-center gap-2 text-sm font-semibold text-saas-orange-text underline-offset-4 hover:underline">
             <i data-lucide="arrow-left" class="h-4 w-4" aria-hidden="true"></i>
             Back to all services
         </a>

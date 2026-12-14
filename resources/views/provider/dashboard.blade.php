@@ -45,7 +45,7 @@
         <a href="{{ route('provider.bookings.index') }}" class="w-fit rounded-lg border border-saas-border px-4 py-2.5 text-sm font-semibold text-saas-navy transition hover:border-saas-navy">View all</a>
     </div>
 
-    <div class="divide-y divide-neutral-200">
+    <div class="divide-y divide-saas-border">
         @forelse($recentBookings as $booking)
             <div class="grid gap-3 py-4 sm:grid-cols-[1fr_auto] sm:items-center">
                 <div>

@@ -43,9 +43,14 @@ Route::get('/', function () {
 // Public service catalog (no auth)
 Route::get('/services', [PublicServiceController::class, 'index'])->name('services.catalog');
 Route::get('/services/categories/{category:slug}', [PublicServiceController::class, 'category'])->name('services.category');
+Route::get('/services/categories/{category:slug}/hub', [PublicServiceController::class, 'categoryHub'])->name('services.category-hub');
 Route::get('/services/{service:slug}', [PublicServiceController::class, 'show'])->name('services.show');
-Route::get('/services/{service}/apply', [PublicServiceController::class, 'apply'])->name('services.apply');
-Route::post('/services/{service}/apply', [PublicServiceController::class, 'store'])->name('services.apply.store');
+Route::get('/services/{service}/apply', [PublicServiceController::class, 'apply'])
+    ->name('services.apply')
+    ->middleware('throttle:20,1');
+Route::post('/services/{service}/apply', [PublicServiceController::class, 'store'])
+    ->name('services.apply.store')
+    ->middleware('throttle:5,1');
 
 // Individual service pages (cafe-style - each posts to online_form)
 Route::get('/pancard', [PublicServiceController::class, 'pancard'])->name('services.pancard');
@@ -58,15 +63,24 @@ Route::get('/poster', [PublicServiceController::class, 'poster'])->name('service
 Route::get('/marriage-card', [PublicServiceController::class, 'marriageCard'])->name('services.marriage-card');
 Route::get('/allcard', [PublicServiceController::class, 'allCard'])->name('services.allcard');
 
+// Manrega Job Card Assistance - professional bilingual service request page
+Route::get('/services/mgnrega-job-card-assistance/apply', function () {
+    return view('services.manrega-job-card-assist');
+})->name('services.manrega-job-card-assist');
+
 // Unified online form endpoint (all service pages POST here) - requires verified email
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::post('/online-form', [PublicServiceController::class, 'onlineForm'])->name('services.online-form');
+    Route::post('/online-form', [PublicServiceController::class, 'onlineForm'])
+        ->name('services.online-form')
+        ->middleware('throttle:10,1');
 });
 
 // Custom task submission (easyformapply.com style) - requires verified email
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/custom-task', [PublicServiceController::class, 'customTask'])->name('services.custom-task');
-    Route::post('/custom-task', [PublicServiceController::class, 'customTaskStore'])->name('services.custom-task.store');
+    Route::post('/custom-task', [PublicServiceController::class, 'customTaskStore'])
+        ->name('services.custom-task.store')
+        ->middleware('throttle:5,1');
 });
 
 // Public order tracking
@@ -87,7 +101,9 @@ Route::get('/refund-cancellation-policy', [PolicyController::class, 'refund'])->
 Route::get('/data-deletion', [PolicyController::class, 'dataDeletion'])->name('data.deletion');
 Route::post('/data-deletion', [PolicyController::class, 'submitDeletion'])->name('data.deletion.submit');
 Route::get('/contact', [PolicyController::class, 'contact'])->name('contact');
-Route::post('/contact', [PolicyController::class, 'submitContact'])->name('contact.submit');
+Route::post('/contact', [PolicyController::class, 'submitContact'])
+    ->name('contact.submit')
+    ->middleware('throttle:5,1');
 
 // Language switching
 Route::post('/language/switch', [LanguageController::class, 'switch'])->name('language.switch');
@@ -235,8 +251,12 @@ Route::middleware('auth')->group(function () {
 
         // Mail settings (SMTP / delivery config)
         Route::get('/mail-settings', [MailController::class, 'settings'])->name('mail.settings');
-        Route::post('/mail-settings', [MailController::class, 'save'])->name('mail.settings.save');
-        Route::post('/mail-settings/test', [MailController::class, 'test'])->name('mail.settings.test');
+        Route::post('/mail-settings', [MailController::class, 'save'])
+            ->name('mail.settings.save')
+            ->middleware('throttle:5,1');
+        Route::post('/mail-settings/test', [MailController::class, 'test'])
+            ->name('mail.settings.test')
+            ->middleware('throttle:3,1');
         Route::get('/mail-settings/status', [MailController::class, 'status'])->name('mail.settings.status');
 
         // Admin operator management

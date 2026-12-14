@@ -69,6 +69,11 @@ return [
 
     'footer' => [
         'copyright' => '© 2026 Digital Cafe Online • Independent Digital Service & Cyber Cafe Assistance Platform',
-        'disclaimer' => 'Digital Cafe Online is an independent digital service and cyber cafe assistance platform. We are not a government department or official government portal. Government application approval is decided by the relevant authority.',
+        /* Rendered as separate short lines: a single 230-character string
+           produced ±129-character lines on wide screens. */
+        'disclaimer' => [
+            'Digital Cafe Online is an independent cyber cafe assistance platform.',
+            'We are not a government department or an official government portal. Application approval is decided by the relevant authority.',
+        ],
     ],
 ];

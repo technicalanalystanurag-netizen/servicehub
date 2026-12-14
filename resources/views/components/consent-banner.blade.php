@@ -28,7 +28,7 @@
             {{-- Banner Content --}}
             <div class="md:col-span-3">
                 <div class="flex items-start gap-3">
-                    <div class="flex-shrink-0 text-saas-orange">
+                    <div class="flex-shrink-0 text-saas-orange-text">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
                         </svg>
@@ -38,7 +38,7 @@
                         <p class="mt-1 text-sm text-saas-slate">
                             We use cookies to enhance your experience, analyze site traffic, and deliver personalized advertisements. 
                             By clicking "Accept All", you consent to our use of cookies. 
-                            <a href="{{ route('privacy') }}" class="text-saas-orange hover:underline">Read our Privacy Policy</a>.
+                            <a href="{{ route('privacy') }}" class="text-saas-orange-text hover:underline">Read our Privacy Policy</a>.
                         </p>
                     </div>
                 </div>
@@ -54,7 +54,7 @@
                                        :checked="consent[category.key]"
                                        @change="toggleCategory(category.key)"
                                        :disabled="category.required"
-                                       class="w-4 h-4 text-saas-orange border-saas-border rounded focus:ring-2 focus:ring-saas-orange">
+                                       class="w-4 h-4 text-saas-orange-text border-saas-border rounded focus:ring-2 focus:ring-saas-orange">
                                 <label :for="'consent-' + category.key" class="cursor-pointer flex flex-col">
                                     <span class="font-medium text-sm text-saas-navy" x-text="category.label"></span>
                                     <span class="text-xs text-saas-slate" x-text="category.description"></span>
@@ -67,7 +67,7 @@
 
                 <button type="button" 
                         @click="showDetails = !showDetails"
-                        class="mt-3 text-sm font-medium text-saas-orange hover:underline flex items-center gap-1">
+                        class="mt-3 text-sm font-medium text-saas-orange-text hover:underline flex items-center gap-1">
                     <span x-text="showDetails ? 'Show less' : 'Customize preferences'"></span>
                     <svg class="w-4 h-4 transition-transform duration-200" :class="{ 'rotate-180': showDetails }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -89,7 +89,7 @@
                 </button>
                 <p class="text-xs text-saas-slate text-center mt-2">
                     You can change your preferences anytime via the 
-                    <a href="{{ route('privacy') }}" class="text-saas-orange hover:underline">Privacy Policy</a>.
+                    <a href="{{ route('privacy') }}" class="text-saas-orange-text hover:underline">Privacy Policy</a>.
                 </p>
             </div>
         </div>

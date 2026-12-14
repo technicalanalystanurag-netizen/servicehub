@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Services Form | Digital Cafe Online</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&family=Caveat:wght@600;700&family=Patrick+Hand:wght@400;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --saas-navy: #1e3a8a;
+            --saas-navy-light: #1e293b;
+            --saas-navy-muted: #475569;
+            --saas-orange: #f59e0b;
+            --saas-orange-dark: #d97706;
+            --saas-surface: #ffffff;
+            --saas-bg: #f8fafc;
+            --saas-border: #e2e8f0;
+            --saas-border-strong: #cbd5e1;
+            --saas-slate: #64748b;
+            --saas-slate-light: #94a3b8;
+            --saas-danger: #ef4444;
+            --forest: #2d6a4f;
+            --ink: #0f172a;
+            --ink-light: #4e443b;
+            --ink-muted: #7b6f63;
+            --parchment-50: #fdfbf7;
+            --parchment-100: #f8fafc;
+        }
+        *:focus-visible {
+            outline: 2px solid var(--saas-navy);
+            outline-offset: 2px;
+        }
+        body {
+            font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+            background-color: var(--saas-bg);
+            color: var(--ink);
+            margin: 0;
+            padding: 0;
+        }
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border-width: 0;
+        }
+        .focus\:not-sr-only:focus {
+            position: static;
+            width: auto;
+            height: auto;
+            padding: inherit;
+            margin: inherit;
+            overflow: visible;
+            clip: auto;
+            white-space: normal;
+        }
+        .text-white { color: #FFFFFF; }
+        .text-ink { color: var(--ink); }
+        .text-ink-light { color: var(--ink-light); }
+        .text-ink-muted { color: var(--ink-muted); }
+        .text-saas-navy { color: var(--saas-navy); }
+        .text-saas-slate { color: var(--saas-slate); }
+        .text-saas-navy-muted { color: var(--saas-navy-muted); }
+        .bg-white { background-color: #FFFFFF; }
+        .bg-saas-navy { background-color: var(--saas-navy); }
+        .bg-saas-surface { background-color: var(--saas-surface); }
+        .bg-saas-bg { background-color: var(--saas-bg); }
+        .bg-ink { background-color: var(--ink); }
+        .border-2 { border-width: 2px; }
+        .border-ink { border-color: var(--ink); }
+        .border-saas-border { border: 1px solid var(--saas-border); }
+        .border-saas-border-strong { border: 1px solid var(--saas-border-strong); }
+        .rounded-xl { border-radius: 0.75rem; }
+        .rounded-2xl { border-radius: 1rem; }
+        .shadow-ink-sm { box-shadow: 2px 2px 0px var(--ink); }
+        .shadow-lg { box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1); }
+        .mb-8 { margin-bottom: 2rem; }
+        .mb-6 { margin-bottom: 1.5rem; }
+        .mb-4 { margin-bottom: 1rem; }
+        .mb-2 { margin-bottom: 0.5rem; }
+        .mt-2 { margin-top: 0.5rem; }
+        .mt-3 { margin-top: 0.75rem; }
+        .mt-4 { margin-top: 1rem; }
+        .mt-5 { margin-top: 1.25rem; }
+        .mx-auto { margin-left: auto; margin-right: auto; }
+        .max-w-7xl { max-width: 80rem; }
+        .max-w-2xl { max-width: 42rem; }
+        .max-w-3xl { max-width: 48rem; }
+        .w-full { width: 100%; }
+        .px-5 { padding-left: 1.25rem; padding-right: 1.25rem; }
+        .px-6 { padding-left: 1.5rem; padding-right: 1.5rem; }
+        .px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
+        .py-6 { padding-top: 1.5rem; padding-bottom: 1.5rem; }
+        .py-5 { padding-top: 1.25rem; padding-bottom: 1.25rem; }
+        .py-4 { padding-top: 1rem; padding-bottom: 1rem; }
+        .py-3 { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+        .py-2\.5 { padding-top: 0.625rem; padding-bottom: 0.625rem; }
+        .p-5 { padding: 1.25rem; }
+        .text-xs { font-size: 0.75rem; line-height: 1rem; }
+        .text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+        .text-base { font-size: 1rem; line-height: 1.5rem; }
+        .text-lg { font-size: 1.125rem; line-height: 1.75rem; }
+        .text-3xl { font-size: 1.875rem; line-height: 2.25rem; }
+        .text-4xl { font-size: 2.25rem; line-height: 2.5rem; }
+        .text-5xl { font-size: 3rem; line-height: 1; }
+        .font-bold { font-weight: 700; }
+        .font-semibold { font-weight: 600; }
+        .font-medium { font-weight: 500; }
+        .flex { display: flex; }
+        .flex-col { flex-direction: column; }
+        .items-center { align-items: center; }
+        .justify-center { justify-content: center; }
+        .justify-between { justify-content: space-between; }
+        .gap-3 { gap: 0.75rem; }
+        .gap-4 { gap: 1rem; }
+        .gap-5 { gap: 1.25rem; }
+        .gap-8 { gap: 2rem; }
+        .block { display: block; }
+        .inline-flex { display: inline-flex; }
+        .grid { display: grid; }
+        .hidden { display: none; }
+        .uppercase { text-transform: uppercase; }
+        .tracking-tight { letter-spacing: -0.025em; }
+        .tracking-\[0\.24em\] { letter-spacing: 0.24em; }
+        .text-center { text-align: center; }
+        .leading-7 { line-height: 1.75rem; }
+        .leading-6 { line-height: 1.5rem; }
+        .cursor-pointer { cursor: pointer; }
+        .transition { transition-property: all; transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1); transition-duration: 150ms; }
+        .hover\:opacity-90:hover { opacity: 0.9; }
+        .hover\:underline:hover { text-decoration: underline; }
+        .focus\:outline-none:focus { outline: none; }
+        .focus\:ring-2:focus-visible { box-shadow: 0 0 0 2px var(--saas-navy); }
+        .focus\:ring-offset-2:focus-visible { outline-offset: 2px; }
+        .font-hand { font-family: 'Patrick Hand', 'Noto Sans Devanagari', sans-serif; }
+        .font-caveat { font-family: 'Caveat', cursive; }
+        .font-display { font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif; }
+        .items-baseline { align-items: baseline; }
+        .whitespace-nowrap { white-space: nowrap; }
+        .text-right { text-align: right; }
+        .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .min-w-0 { min-width: 0; }
+        .shrink-0 { flex-shrink: 0; }
+        .w-fit { width: -moz-fit-content; width: fit-content; }
+        .divide-y > * + * { border-top-width: 1px; }
+        .divide-ink\/10 { border-color: rgba(15,23,42,0.1); }
+        .divide-ink\/5 { border-color: rgba(15,23,42,0.05); }
+        .divide-saas-border { border-color: var(--saas-border); }
+    </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col justify-between bg-parchment-100 text-ink font-sans">
+
+    <!-- Skip to content link -->
+    <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-saas-navy focus:text-white focus:rounded-lg">
+        Skip to main content
+    </a>
+
+    <main id="main-content" class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <section class="mb-8">
+            <p class="text-sm font-semibold uppercase tracking-[0.24em] text-saas-navy-muted">Service Management</p>
+            <h1 class="mt-2 font-display text-3xl font-semibold tracking-tight text-saas-navy">Create New Service</h1>
+            <p class="mt-2 text-saas-slate">Configure service details, pricing, and publication settings.</p>
+        </div>
+    </main>
+</body>
+</html>

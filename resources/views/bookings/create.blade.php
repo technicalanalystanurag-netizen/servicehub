@@ -30,7 +30,7 @@
                             <p class="mt-1 text-sm font-semibold text-saas-slate">Provider: {{ $selectedServiceModel->provider->name }}</p>
                         @endif
                     </div>
-                    <p class="font-display text-2xl font-semibold text-saas-orange">₹{{ number_format((float) $selectedServiceModel->cafe_service_charge, 2) }}</p>
+                    <p class="font-display text-2xl font-semibold text-saas-orange-text">₹{{ number_format((float) $selectedServiceModel->cafe_service_charge, 2) }}</p>
                 </div>
             </div>
         @endif
@@ -62,9 +62,9 @@
 
         {{-- Payment Receipt Upload (Doc Slot Style) --}}
         <div>
-            <label class="text-sm font-medium text-saas-navy">Payment Receipt <span class="text-saas-orange">*</span></label>
+            <label class="text-sm font-medium text-saas-navy">Payment Receipt <span class="text-saas-orange-text">*</span></label>
 
-            <x-doc-slot id="receipt" icon="🧾" label="Payment Receipt" hindi="भुगतान रसीद (JPG/PNG/PDF)" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" dashed />
+            <x-doc-slot id="receipt" icon="🧾" label="Payment Receipt" hindi="भुगतान रसीद (JPG/PNG/PDF)" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" dashed required />
 
             <p class="mt-2 text-sm text-saas-slate">Required. JPG, JPEG, PNG, or PDF only. Max 1 MB.</p>
             @include('partials.receipt-upload-preview', ['inputId' => 'receipt', 'submitSelector' => '[data-receipt-submit]'])
@@ -75,7 +75,7 @@
 
         <div>
             <label for="notes" class="text-sm font-medium text-saas-navy">Notes</label>
-            <textarea id="notes" name="notes" rows="5" class="mt-2 w-full min-h-[120px] bg-saas-surface border border-saas-border rounded-xl px-4 py-3 font-saas text-saas-navy placeholder:text-saas-slate focus:outline-none focus:ring-2 focus:ring-saas-orange focus:border-saas-orange transition" placeholder="Access details, preferred timing notes, or special instructions.">{{ old('notes') }}</textarea>
+            <textarea id="notes" name="notes" rows="5" class="mt-2 w-full min-h-[120px] bg-saas-surface border border-saas-border rounded-xl px-4 py-3 font-sans text-saas-navy placeholder:text-saas-slate focus:outline-none focus:ring-2 focus:ring-saas-orange focus:border-saas-orange transition" placeholder="Access details, preferred timing notes, or special instructions.">{{ old('notes') }}</textarea>
             @error('notes')
                 <p class="mt-2 text-sm font-medium text-saas-danger">{{ $message }}</p>
             @enderror
@@ -83,7 +83,7 @@
 
         <div class="flex flex-wrap justify-end gap-3 border-t border-saas-border pt-6">
             <a href="{{ route('bookings.index') }}" class="bg-white border border-saas-border text-saas-navy font-semibold rounded-xl hover:bg-saas-bg transition px-5 py-2.5">Cancel</a>
-            <button data-receipt-submit class="bg-saas-orange hover:bg-saas-orange-dark text-white font-semibold rounded-xl transition px-5 py-2.5 disabled:cursor-not-allowed disabled:opacity-50">Submit booking for review</button>
+            <button data-receipt-submit class="bg-saas-navy hover:opacity-90 text-white font-semibold rounded-xl transition px-5 py-2.5 disabled:cursor-not-allowed disabled:opacity-50">Submit booking for review</button>
         </div>
     </form>
 </div>

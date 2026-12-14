@@ -4,6 +4,7 @@ namespace App\Observers;
 
 use App\Models\Booking;
 use App\Services\AuditLogger;
+use Illuminate\Support\Facades\Cache;
 
 class BookingObserver
 {
@@ -59,5 +60,21 @@ class BookingObserver
                 ['from' => $from, 'to' => $to, 'amount' => $booking->total_amount]
             );
         }
+
+        // Invalidate admin workspace stats caches
+        if ($booking->wasChanged(['status', 'completed_at', 'payment_status'])) {
+            $this->invalidateBookingCaches($booking);
+        }
+    }
+
+    protected function invalidateBookingCaches(Booking $booking): void
+    {
+        Cache::forget('admin:workspace:stats');
+        Cache::forget('admin:workspace:requests');
+        Cache::forget('admin:workspace:history');
+        Cache::forget('workspace:bookings');
+        Cache::forget('workspace:stats');
+        Cache::forget('workspace:requests');
+        Cache::forget('workspace:history');
     }
 }

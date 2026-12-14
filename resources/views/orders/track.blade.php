@@ -42,10 +42,10 @@
                 <span class="px-3 py-1 inline-flex leading-tight rounded-full text-sm font-medium border
                     @switch($booking->status)
                         @case('pending') bg-saas-warning/10 text-saas-warning border-saas-warning/30 @break
-                        @case('approved') bg-saas-orange/10 text-saas-orange border-saas-orange/30 @break
-                        @case('in_progress') bg-saas-orange/10 text-saas-orange border-saas-orange/30 @break
-                        @case('needs_info') bg-saas-orange/10 text-saas-orange border-saas-orange/30 @break
-                        @case('completion_review') bg-saas-orange/10 text-saas-orange border-saas-orange/30 @break
+                        @case('approved') bg-saas-orange/10 text-saas-orange-text border-saas-orange/30 @break
+                        @case('in_progress') bg-saas-orange/10 text-saas-orange-text border-saas-orange/30 @break
+                        @case('needs_info') bg-saas-orange/10 text-saas-orange-text border-saas-orange/30 @break
+                        @case('completion_review') bg-saas-orange/10 text-saas-orange-text border-saas-orange/30 @break
                         @case('completed') bg-saas-success/10 text-saas-success border-saas-success/30 @break
                         @case('rejected') bg-saas-danger/10 text-saas-danger border-saas-danger/30 @break
                     @endswitch
@@ -171,7 +171,7 @@
                                         <span class="px-2 py-0.5 rounded text-xs font-medium
                                             @switch($replacement->status)
                                                 @case('staged') bg-saas-warning/10 text-saas-warning @break
-                                                @case('under_review') bg-saas-orange/10 text-saas-orange @break
+                                                @case('under_review') bg-saas-orange/10 text-saas-orange-text @break
                                                 @case('approved') bg-saas-success/10 text-saas-success @break
                                                 @case('rejected') bg-saas-danger/10 text-saas-danger @break
                                                 @case('committed') bg-saas-navy/10 text-saas-navy @break

@@ -584,5 +584,17 @@
             </p>
         </footer>
     </div>
+
+    @if (!isset($preview) || !$preview)
+    <script>
+        // Auto-print on load for official receipts
+        window.addEventListener('load', function() {
+            // Small delay to ensure QR code and styles are fully rendered
+            setTimeout(function() {
+                window.print();
+            }, 500);
+        });
+    </script>
+    @endif
 </body>
 </html>

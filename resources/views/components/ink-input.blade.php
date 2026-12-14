@@ -18,7 +18,7 @@
             placeholder="{{ $placeholder }}"
             class="{{ $inputClass }} {{ $type === 'password' ? 'pr-12' : '' }}"
             @if($autocomplete) autocomplete="{{ $autocomplete }}" @endif
-            @if($required) required @endif
+            @if($required) required aria-required="true" @endif
             @if($error) aria-invalid="true" aria-describedby="{{ $id }}-error" @endif
         >
         @if($type === 'password')

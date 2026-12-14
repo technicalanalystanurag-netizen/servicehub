@@ -1,26 +1,31 @@
 @extends('layouts.app')
 
 @section('content')
+<div class="content-container py-8 sm:py-10">
+
 @if(session('warning'))
     <div class="mb-6 rounded-xl border border-saas-warning/30 bg-saas-warning/10 p-4 text-sm text-saas-navy" role="status">{{ session('warning') }}</div>
 @endif
+
 <section class="mb-8">
-    <div class="mt-3 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-            <h1 class="max-w-3xl font-display text-5xl font-semibold tracking-tight text-saas-navy">{{ $service->hindi_name ?? $service->name }}</h1>
+    <div class="mt-3 flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+        <div class="max-w-3xl">
+            <h1 class="font-display text-3xl font-semibold tracking-tight text-saas-navy sm:text-4xl lg:text-5xl">{{ $service->hindi_name ?? $service->name }}</h1>
             @if($service->hindi_name)
                 <p class="mt-2 text-sm font-medium text-saas-slate">{{ $service->name }}</p>
             @endif
-            <p class="mt-4 max-w-2xl text-lg leading-7 text-saas-slate">{{ $service->short_description }}</p>
-            <p class="mt-5 max-w-2xl leading-7 text-saas-slate">{{ $service->description }}</p>
+            <p class="mt-4 max-w-2xl text-base leading-7 text-saas-slate">{{ $service->short_description }}</p>
+            <p class="mt-3 max-w-2xl leading-7 text-saas-slate">{{ $service->description }}</p>
         </div>
-        @if($service->requiresManualQuote())
-            <a href="{{ route('services.custom-task') }}" class="inline-flex items-center justify-center bg-saas-orange hover:bg-saas-orange-dark text-white px-6 py-2.5 text-sm font-semibold rounded-xl transition">Request a quote</a>
-        @elseif($service->hasApprovedCafeCharge())
-            <a href="{{ route('services.apply', $service) }}" class="inline-flex items-center justify-center bg-saas-orange hover:bg-saas-orange-dark text-white px-6 py-2.5 text-sm font-semibold rounded-xl transition">Request service</a>
-        @else
-            <a href="{{ route('contact') }}" class="inline-flex items-center justify-center bg-saas-navy hover:bg-saas-navy-light text-white px-6 py-2.5 text-sm font-semibold rounded-xl transition">Ask about availability</a>
-        @endif
+        <div class="shrink-0">
+            @if($service->requiresManualQuote())
+                <a href="{{ route('services.custom-task') }}" class="inline-flex items-center justify-center rounded-xl bg-saas-orange hover:bg-saas-orange-dark text-white px-6 py-2.5 text-sm font-semibold transition">Request a quote</a>
+            @elseif($service->hasApprovedCafeCharge())
+                <a href="{{ route('services.apply', $service) }}" class="inline-flex items-center justify-center rounded-xl bg-saas-orange hover:bg-saas-orange-dark text-white px-6 py-2.5 text-sm font-semibold transition">Request service</a>
+            @else
+                <a href="{{ route('contact') }}" class="inline-flex items-center justify-center rounded-xl bg-saas-navy hover:bg-saas-navy-light text-white px-6 py-2.5 text-sm font-semibold transition">Ask about availability</a>
+            @endif
+        </div>
     </div>
 </section>
 
@@ -55,7 +60,7 @@
                         @endif
                     </dd>
                     @if($service->government_fee_source_url)
-                        <a href="{{ $service->government_fee_source_url }}" target="_blank" rel="noopener noreferrer" class="mt-1 inline-block text-xs font-semibold text-saas-orange underline">Fee source (official portal)</a>
+                        <a href="{{ $service->government_fee_source_url }}" target="_blank" rel="noopener noreferrer" class="mt-1 inline-block text-xs font-semibold text-saas-orange-text underline">Fee source (official portal)</a>
                     @endif
                 </div>
                 <div class="bg-saas-warning/10 border border-saas-warning/30 rounded-lg p-3">
@@ -111,7 +116,7 @@
                     @endif
                 </p>
                 @if($service->tax_source_url)
-                    <a href="{{ $service->tax_source_url }}" target="_blank" rel="noopener noreferrer" class="mt-2 inline-block font-semibold text-saas-orange underline">Tax source</a>
+                    <a href="{{ $service->tax_source_url }}" target="_blank" rel="noopener noreferrer" class="mt-2 inline-block font-semibold text-saas-orange-text underline">Tax source</a>
                 @endif
             </div>
         </div>
@@ -141,7 +146,7 @@
                 <p class="mt-4 text-sm leading-6 text-saas-slate">{{ $service->processing_notes }}</p>
             @endif
             @if($service->official_application_url)
-                <a href="{{ $service->official_application_url }}" target="_blank" rel="noopener noreferrer" class="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-saas-orange underline">
+                <a href="{{ $service->official_application_url }}" target="_blank" rel="noopener noreferrer" class="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-saas-orange-text underline">
                     Open official application portal
                     <i data-lucide="external-link" class="h-4 w-4" aria-hidden="true"></i>
                 </a>
@@ -180,4 +185,6 @@
         </div>
     </div>
 </section>
+
+</div>{{-- end content-container --}}
 @endsection

@@ -44,11 +44,11 @@
                         <input type="checkbox" name="remember" class="w-4 h-4 border-2 border-ink rounded text-forest focus:ring-2 focus:ring-forest">
                         <span class="font-hand text-sm text-ink">Remember me</span>
                     </label>
-                    <a href="{{ route('password.request') }}" class="font-hand text-sm text-terracotta hover:underline">Forgot password?</a>
+                    <a href="{{ route('password.request') }}" class="font-hand text-sm text-saas-navy hover:underline">Forgot password?</a>
                 </div>
 
                 {{-- Submit --}}
-                <button type="submit" class="w-full bg-terracotta hover:bg-terracotta-dark text-white font-hand text-base font-bold py-3.5 rounded-xl border-2 border-ink shadow-ink wobbly-btn transition-colors">
+                <button type="submit" class="w-full bg-saas-navy hover:opacity-90 text-white font-hand text-base font-bold py-3.5 rounded-xl border-2 border-ink shadow-ink wobbly-btn transition-colors">
                     Log in
                 </button>
             </form>
@@ -57,11 +57,11 @@
             <div class="mt-8 space-y-3 text-center">
                 <p class="font-hand text-sm text-ink-muted">
                     Don't have an account?
-                    <a href="{{ route('register') }}" class="text-terracotta hover:underline font-bold ml-1">Create one</a>
+                    <a href="{{ route('register') }}" class="text-saas-navy hover:underline font-bold ml-1">Create one</a>
                 </p>
                 <p class="font-hand text-sm text-ink-muted">
                     Are you a provider?
-                    <a href="{{ route('provider.login') }}" class="text-terracotta hover:underline font-bold ml-1">Provider login</a>
+                    <a href="{{ route('provider.login') }}" class="text-saas-navy hover:underline font-bold ml-1">Provider login</a>
                 </p>
             </div>
         </div>

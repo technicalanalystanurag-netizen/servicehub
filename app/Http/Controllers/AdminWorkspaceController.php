@@ -9,12 +9,14 @@ use App\Models\OperatorBooking;
 use App\Models\Service;
 use App\Models\ServiceCategory;
 use App\Services\AuditLogger;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Laravel\Scout\EngineManager;
 
 class AdminWorkspaceController extends Controller
 {
@@ -209,29 +211,78 @@ class AdminWorkspaceController extends Controller
             'sort' => (string) $request->query('sort', 'newest'),
         ];
 
-        $query = Booking::with(['service.category', 'claimedBy', 'currentOperator', 'operatorAssignments.operator'])
-            ->whereIn('status', self::ACTIVE_STATUSES);
+        // Use Scout/Meilisearch for full-text search if available
+        if ($filters['q'] !== '' && config('scout.driver') === 'meilisearch') {
+            $scoutFilters = [];
+            if ($filters['status']) {
+                $scoutFilters['status'] = $filters['status'];
+            }
+            if ($filters['category_id']) {
+                $scoutFilters['category_id'] = $filters['category_id'];
+            }
+            if ($filters['service_id']) {
+                $scoutFilters['service_id'] = $filters['service_id'];
+            }
+            // Note: assignment filter (relationship) can't be easily done in Meilisearch
+            // We'll fall back to DB query for complex filters
 
-        $this->applySearch($query, $filters['q']);
+            $requests = $this->performScoutSearch($filters['q'], $scoutFilters);
 
-        $query
-            ->when($filters['status'], fn ($builder, $status) => $builder->where('status', $status))
-            ->when($filters['category_id'], fn ($builder, $id) => $builder->whereHas(
-                'service',
-                fn ($service) => $service->where('category_id', $id)
-            ))
-            ->when($filters['service_id'], fn ($builder, $id) => $builder->where('service_id', $id))
-            ->when($filters['assignment'] === 'unassigned', fn ($builder) => $builder->whereDoesntHave('operatorAssignments'))
-            ->when($filters['assignment'] === 'assigned', fn ($builder) => $builder->whereHas('operatorAssignments'))
-            ->when($filters['assignment'] === 'mine', fn ($builder) => $builder->where('claimed_by', auth()->id()))
-            ->when($filters['assignment'] === 'unclaimed', fn ($builder) => $builder->whereNull('claimed_by'));
+            // If we have complex filters that Scout can't handle, we still need to use DB
+            if ($filters['assignment'] && in_array($filters['assignment'], ['unassigned', 'assigned', 'mine', 'unclaimed'])) {
+                // Fall back to DB query for relationship filters
+                $query = Booking::with(['service.category', 'claimedBy', 'currentOperator', 'operatorAssignments.operator'])
+                    ->whereIn('status', self::ACTIVE_STATUSES);
 
-        match ($filters['sort']) {
-            'oldest' => $query->oldest(),
-            'amount_desc' => $query->orderByDesc('total_amount'),
-            'amount_asc' => $query->orderBy('total_amount'),
-            default => $query->latest(),
-        };
+                $this->applySearch($query, $filters['q']);
+                $query
+                    ->when($filters['status'], fn ($builder, $status) => $builder->where('status', $status))
+                    ->when($filters['category_id'], fn ($builder, $id) => $builder->whereHas(
+                        'service',
+                        fn ($service) => $service->where('category_id', $id)
+                    ))
+                    ->when($filters['service_id'], fn ($builder, $id) => $builder->where('service_id', $id))
+                    ->when($filters['assignment'] === 'unassigned', fn ($builder) => $builder->whereDoesntHave('operatorAssignments'))
+                    ->when($filters['assignment'] === 'assigned', fn ($builder) => $builder->whereHas('operatorAssignments'))
+                    ->when($filters['assignment'] === 'mine', fn ($builder) => $builder->where('claimed_by', auth()->id()))
+                    ->when($filters['assignment'] === 'unclaimed', fn ($builder) => $builder->whereNull('claimed_by'));
+
+                match ($filters['sort']) {
+                    'oldest' => $query->oldest(),
+                    'amount_desc' => $query->orderByDesc('total_amount'),
+                    'amount_asc' => $query->orderBy('total_amount'),
+                    default => $query->latest(),
+                };
+
+                $requests = $query->paginate(12)->withQueryString();
+            }
+        } else {
+            $query = Booking::with(['service.category', 'claimedBy', 'currentOperator', 'operatorAssignments.operator'])
+                ->whereIn('status', self::ACTIVE_STATUSES);
+
+            $this->applySearch($query, $filters['q']);
+
+            $query
+                ->when($filters['status'], fn ($builder, $status) => $builder->where('status', $status))
+                ->when($filters['category_id'], fn ($builder, $id) => $builder->whereHas(
+                    'service',
+                    fn ($service) => $service->where('category_id', $id)
+                ))
+                ->when($filters['service_id'], fn ($builder, $id) => $builder->where('service_id', $id))
+                ->when($filters['assignment'] === 'unassigned', fn ($builder) => $builder->whereDoesntHave('operatorAssignments'))
+                ->when($filters['assignment'] === 'assigned', fn ($builder) => $builder->whereHas('operatorAssignments'))
+                ->when($filters['assignment'] === 'mine', fn ($builder) => $builder->where('claimed_by', auth()->id()))
+                ->when($filters['assignment'] === 'unclaimed', fn ($builder) => $builder->whereNull('claimed_by'));
+
+            match ($filters['sort']) {
+                'oldest' => $query->oldest(),
+                'amount_desc' => $query->orderByDesc('total_amount'),
+                'amount_asc' => $query->orderBy('total_amount'),
+                default => $query->latest(),
+            };
+
+            $requests = $query->paginate(12)->withQueryString();
+        }
 
         $stats = [
             'pending' => Booking::where('status', 'pending')->count(),
@@ -240,7 +291,6 @@ class AdminWorkspaceController extends Controller
             'unassigned' => Booking::whereIn('status', self::ACTIVE_STATUSES)->whereDoesntHave('operatorAssignments')->count(),
         ];
 
-        $requests = $query->paginate(12)->withQueryString();
         $operators = Operator::approved()->orderBy('name')->get();
         $categories = ServiceCategory::orderBy('name')->get(['id', 'name']);
         $services = Service::orderBy('name')->get(['id', 'name']);
@@ -628,6 +678,12 @@ class AdminWorkspaceController extends Controller
             return;
         }
 
+        // Use Scout/Meilisearch if driver is meilisearch, fallback to LIKE
+        if (config('scout.driver') === 'meilisearch' && class_exists(EngineManager::class)) {
+            // We'll handle search in the calling method using Booking::search()
+            return;
+        }
+
         $like = $this->like($search);
 
         $query->where(function ($builder) use ($like) {
@@ -641,6 +697,24 @@ class AdminWorkspaceController extends Controller
     private function like(string $value): string
     {
         return '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value).'%';
+    }
+
+    /**
+     * Perform search using Scout/Meilisearch
+     */
+    private function performScoutSearch(string $search, array $filters = []): LengthAwarePaginator
+    {
+        $query = Booking::search($search)
+            ->where('is_test', false);
+
+        // Apply additional filters
+        foreach ($filters as $key => $value) {
+            if ($value !== '' && $value !== null) {
+                $query->where($key, $value);
+            }
+        }
+
+        return $query->paginate(25);
     }
 
     private function assertActionable(Booking $booking): void

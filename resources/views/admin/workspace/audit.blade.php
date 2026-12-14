@@ -4,7 +4,7 @@
 <div class="mx-auto max-w-7xl space-y-8">
     <header class="flex flex-col gap-5 border-b-2 border-ink/10 pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
-            <p class="font-hand text-xs font-bold uppercase tracking-[0.24em] text-terracotta">Append-Only Ledger</p>
+            <p class="font-hand text-xs font-bold uppercase tracking-[0.24em] text-saas-navy">Append-Only Ledger</p>
             <h1 class="mt-2 text-4xl font-semibold tracking-tight text-ink sm:text-5xl">Audit Trail</h1>
             <p class="mt-3 max-w-3xl text-base leading-7 text-ink-light">Every administrative and operator action recorded with actor, timestamp and change context. Entries cannot be edited or deleted.</p>
         </div>
@@ -31,7 +31,7 @@
         </div>
         <div class="border-2 border-ink bg-white p-5 shadow-ink-sm">
             <p class="font-hand text-xs font-bold uppercase tracking-[0.18em] text-ink-muted">Operator Actions</p>
-            <p class="mt-2 font-caveat text-5xl font-semibold leading-none text-terracotta">{{ number_format($stats['operator']) }}</p>
+            <p class="mt-2 font-caveat text-5xl font-semibold leading-none text-saas-navy">{{ number_format($stats['operator']) }}</p>
             <p class="mt-2 text-xs text-ink-muted">Operator-attributed entries</p>
         </div>
     </section>
@@ -44,11 +44,11 @@
         <form method="GET" action="{{ route('admin.audit') }}" class="grid gap-4 px-5 py-5 md:grid-cols-2 xl:grid-cols-4">
             <div class="xl:col-span-2">
                 <label for="audit-q" class="mb-1.5 block font-hand text-xs font-bold uppercase tracking-wider text-ink-muted">Search</label>
-                <input id="audit-q" name="q" type="search" value="{{ $filters['q'] }}" placeholder="Description / actor / action / reference" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink placeholder:text-ink-faint focus:border-terracotta focus:outline-none focus:ring-1 focus:ring-terracotta">
+                <input id="audit-q" name="q" type="search" value="{{ $filters['q'] }}" placeholder="Description / actor / action / reference" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink placeholder:text-ink-faint focus:border-saas-navy focus:outline-none focus:ring-1 focus:ring-saas-navy">
             </div>
             <div>
                 <label for="audit-action" class="mb-1.5 block font-hand text-xs font-bold uppercase tracking-wider text-ink-muted">Action</label>
-                <select id="audit-action" name="action" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-terracotta focus:outline-none">
+                <select id="audit-action" name="action" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-saas-navy focus:outline-none">
                     <option value="">All actions</option>
                     @foreach($actions as $action)
                         <option value="{{ $action }}" @selected($filters['action'] === $action)>{{ $action }}</option>
@@ -57,7 +57,7 @@
             </div>
             <div>
                 <label for="audit-actor" class="mb-1.5 block font-hand text-xs font-bold uppercase tracking-wider text-ink-muted">Actor Type</label>
-                <select id="audit-actor" name="actor_type" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-terracotta focus:outline-none">
+                <select id="audit-actor" name="actor_type" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-saas-navy focus:outline-none">
                     <option value="">All actors</option>
                     <option value="admin" @selected($filters['actor_type'] === 'admin')>Administrator</option>
                     <option value="operator" @selected($filters['actor_type'] === 'operator')>Operator</option>
@@ -66,14 +66,14 @@
             </div>
             <div>
                 <label for="audit-from" class="mb-1.5 block font-hand text-xs font-bold uppercase tracking-wider text-ink-muted">From Date</label>
-                <input id="audit-from" name="date_from" type="date" value="{{ $filters['date_from'] }}" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-terracotta focus:outline-none">
+                <input id="audit-from" name="date_from" type="date" value="{{ $filters['date_from'] }}" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-saas-navy focus:outline-none">
             </div>
             <div>
                 <label for="audit-to" class="mb-1.5 block font-hand text-xs font-bold uppercase tracking-wider text-ink-muted">To Date</label>
-                <input id="audit-to" name="date_to" type="date" value="{{ $filters['date_to'] }}" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-terracotta focus:outline-none">
+                <input id="audit-to" name="date_to" type="date" value="{{ $filters['date_to'] }}" class="w-full border-2 border-ink/20 bg-parchment-50 px-3 py-2.5 text-sm text-ink focus:border-saas-navy focus:outline-none">
             </div>
             <div class="flex items-end gap-3 md:col-span-2 xl:col-span-2">
-                <button type="submit" class="border-2 border-ink bg-terracotta px-5 py-2.5 font-hand text-sm font-bold text-white shadow-ink-sm transition hover:bg-terracotta-dark">Apply Filters</button>
+                <button type="submit" class="border-2 border-ink bg-saas-navy px-5 py-2.5 font-hand text-sm font-bold text-white shadow-ink-sm transition hover:opacity-90">Apply Filters</button>
                 <a href="{{ route('admin.audit') }}" class="border-2 border-ink bg-parchment-100 px-5 py-2.5 font-hand text-sm font-bold text-ink transition hover:bg-parchment-200">Reset</a>
             </div>
         </form>
@@ -109,7 +109,7 @@
                                     </span>
                                     <code class="rounded bg-parchment-100 px-2 py-0.5 text-[11px] font-semibold text-ink-light">{{ $log->action }}</code>
                                     @if($log->booking)
-                                        <a href="{{ route('admin.bookings.show', $log->booking) }}" class="text-[11px] font-semibold text-terracotta underline-offset-4 hover:underline">{{ $log->booking->tracking_code }}</a>
+                                        <a href="{{ route('admin.bookings.show', $log->booking) }}" class="text-[11px] font-semibold text-saas-navy underline-offset-4 hover:underline">{{ $log->booking->tracking_code }}</a>
                                     @endif
                                 </div>
                                 <p class="text-sm leading-6 text-ink">{{ $log->description }}</p>
@@ -121,7 +121,7 @@
                                 </p>
                                 @if(! empty($log->meta))
                                     <details class="mt-1">
-                                        <summary class="cursor-pointer text-xs font-semibold text-ink-light underline-offset-4 hover:text-terracotta hover:underline">Change context</summary>
+                                        <summary class="cursor-pointer text-xs font-semibold text-ink-light underline-offset-4 hover:text-saas-navy hover:underline">Change context</summary>
                                         <dl class="mt-2 grid gap-1.5 rounded border border-ink/10 bg-parchment-50 p-3 text-xs sm:grid-cols-2">
                                             @foreach($log->meta as $key => $value)
                                                 <div class="min-w-0">

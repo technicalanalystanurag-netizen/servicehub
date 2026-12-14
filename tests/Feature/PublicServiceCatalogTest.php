@@ -29,10 +29,10 @@ class PublicServiceCatalogTest extends TestCase
         $response = $this->get(route('home'));
 
         $response->assertOk();
-        $response->assertSee('Digital Cafe features');
-        $response->assertSee('Protected document uploads');
         $response->assertSee('heroServiceSearch');
-        $response->assertSee('Service categories are being updated.');
+        $response->assertSee('id="serviceCategoriesSection"', false);
+        $response->assertSee('id="servicesCatalog"', false);
+        $response->assertSee('id="howItWorksSection"', false);
     }
 
     #[Test]

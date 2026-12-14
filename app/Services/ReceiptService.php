@@ -50,6 +50,18 @@ class ReceiptService
      */
     public function generateAndStoreReceipt(Booking $booking): ?BookingDocument
     {
+        // Webhook retries and the return URL can both call this, so reuse an
+        // existing receipt instead of creating duplicate documents.
+        $existing = BookingDocument::query()
+            ->where('booking_id', $booking->id)
+            ->where('document_type', 'receipt')
+            ->latest('id')
+            ->first();
+
+        if ($existing && $existing->file_path && Storage::disk('documents_encrypted')->exists($existing->file_path)) {
+            return $existing;
+        }
+
         try {
             $pdfContent = $this->generateReceipt($booking);
 

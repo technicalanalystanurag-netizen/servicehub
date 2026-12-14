@@ -12,7 +12,46 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use OpenApi\Annotations as OA;
 
+/**
+ * @OA\Info(
+ *     title="ServiceHub API",
+ *     version="1.0.0",
+ *     description="ServiceHub API Documentation - Digital Cafe Online Services",
+ *
+ *     @OA\Contact(
+ *         name="ServiceHub Support",
+ *         email="support@servicehub.in",
+ *         url="https://servicehub.in"
+ *     ),
+ *
+ *     @OA\License(
+ *         name="MIT License",
+ *         url="https://opensource.org/licenses/MIT"
+ *     )
+ * )
+ *
+ * @OA\Server(
+ *     url=L5_SWAGGER_CONST_HOST,
+ *     description="ServiceHub API Server"
+ * )
+ *
+ * @OA\SecurityScheme(
+ *     securityScheme="sanctum",
+ *     type="http",
+ *     scheme="bearer",
+ *     bearerFormat="JWT",
+ *     description="Laravel Sanctum token authentication. Enter token in format: Bearer <token>"
+ * )
+ * @OA\SecurityScheme(
+ *     securityScheme="api_key",
+ *     type="apiKey",
+ *     name="X-API-Key",
+ *     in="header",
+ *     description="API Key authentication"
+ * )
+ */
 class PublicServiceController extends Controller
 {
     public function __construct(
@@ -20,6 +59,57 @@ class PublicServiceController extends Controller
         protected BookingNotificationService $notificationService
     ) {}
 
+    /**
+     * @OA\Get(
+     *     path="/services",
+     *     summary="Get service catalog with filters",
+     *     description="Get paginated list of services with optional category, search, and price filters",
+     *     operationId="getServiceCatalog",
+     *     tags={"Services"},
+     *
+     *     @OA\Parameter(
+     *         name="category",
+     *         in="query",
+     *         description="Filter by category slug",
+     *
+     *         @OA\Schema(type="string", maxLength=120)
+     *     ),
+     *
+     *     @OA\Parameter(
+     *         name="q",
+     *         in="query",
+     *         description="Search query for service name, description, or Hindi name",
+     *
+     *         @OA\Schema(type="string", maxLength=120)
+     *     ),
+     *
+     *     @OA\Parameter(
+     *         name="min_price",
+     *         in="query",
+     *         description="Minimum cafe service charge",
+     *
+     *         @OA\Schema(type="number", format="float", minimum=0)
+     *     ),
+     *
+     *     @OA\Parameter(
+     *         name="max_price",
+     *         in="query",
+     *         description="Maximum cafe service charge",
+     *
+     *         @OA\Schema(type="number", format="float", minimum=0)
+     *     ),
+     *
+     *     @OA\Response(
+     *         response=200,
+     *         description="Successful response with paginated services",
+     *     ),
+     *     @OA\Response(
+     *         response=400,
+     *         description="Invalid price range",
+     *     ),
+     *     security={{"sanctum": {}, "api_key": {}}}
+     * )
+     */
     public function index(Request $request): View|RedirectResponse
     {
         $filters = $request->validate([
@@ -88,6 +178,102 @@ class PublicServiceController extends Controller
         return view('services.category', compact('category', 'services'));
     }
 
+    /**
+     * @OA\Get(
+     *     path="/services/categories/{category}/hub",
+     *     summary="Get enhanced category hub page",
+     *     description="Get enhanced category page with sorting options and related categories",
+     *     operationId="getCategoryHub",
+     *     tags={"Services"},
+     *
+     *     @OA\Parameter(
+     *         name="category",
+     *         in="path",
+     *         description="Category slug",
+     *         required=true,
+     *
+     *         @OA\Schema(type="string")
+     *     ),
+     *
+     *     @OA\Parameter(
+     *         name="sort",
+     *         in="query",
+     *         description="Sort order: featured, price_asc, price_desc, name_asc, name_desc",
+     *
+     *         @OA\Schema(type="string", enum={"featured", "price_asc", "price_desc", "name_asc", "name_desc"}, default="featured")
+     *     ),
+     *
+     *     @OA\Response(
+     *         response=200,
+     *         description="Enhanced category hub with services and sorting",
+     *     ),
+     *     @OA\Response(
+     *         response=404,
+     *         description="Category not found or inactive",
+     *     ),
+     *     security={{"sanctum": {}, "api_key": {}}}
+     * )
+     */
+    public function categoryHub(ServiceCategory $category): View
+    {
+        abort_unless($category->is_active, 404);
+
+        $sort = request()->get('sort', 'featured');
+
+        $services = Service::active()
+            ->where('category_id', $category->id)
+            ->with(['category', 'images'])
+            ->when($sort === 'price_asc', fn ($q) => $q
+                ->whereNotNull('cafe_charge_approved_at')
+                ->whereNotNull('cafe_service_charge')
+                ->orderBy('cafe_service_charge', 'asc'))
+            ->when($sort === 'price_desc', fn ($q) => $q
+                ->whereNotNull('cafe_charge_approved_at')
+                ->whereNotNull('cafe_service_charge')
+                ->orderBy('cafe_service_charge', 'desc'))
+            ->when($sort === 'name_asc', fn ($q) => $q->orderBy('name', 'asc'))
+            ->when($sort === 'name_desc', fn ($q) => $q->orderBy('name', 'desc'))
+            ->when($sort === 'featured', fn ($q) => $q->orderByDesc('is_featured'))
+            ->orderBy('name')
+            ->paginate(16)->withQueryString();
+
+        $relatedCategories = ServiceCategory::active()
+            ->where('id', '!=', $category->id)
+            ->withCount(['services' => fn ($q) => $q->active()])
+            ->orderBy('sort_order')
+            ->get();
+
+        return view('services.category-hub', compact('category', 'services', 'relatedCategories', 'sort'));
+    }
+
+    /**
+     * @OA\Get(
+     *     path="/services/{service}",
+     *     summary="Get service details",
+     *     description="Get detailed information about a specific service including pricing, documents, and application process",
+     *     operationId="getServiceDetails",
+     *     tags={"Services"},
+     *
+     *     @OA\Parameter(
+     *         name="service",
+     *         in="path",
+     *         description="Service slug",
+     *         required=true,
+     *
+     *         @OA\Schema(type="string")
+     *     ),
+     *
+     *     @OA\Response(
+     *         response=200,
+     *         description="Service details with pricing and document requirements",
+     *     ),
+     *     @OA\Response(
+     *         response=404,
+     *         description="Service not found or not publicly available",
+     *     ),
+     *     security={{"sanctum": {}, "api_key": {}}}
+     * )
+     */
     public function show(Service $service): View
     {
         $service->load(['category', 'provider', 'images']);
@@ -96,6 +282,34 @@ class PublicServiceController extends Controller
         return view('services.show', compact('service'));
     }
 
+    /**
+     * @OA\Get(
+     *     path="/services/{service}/apply",
+     *     summary="Show service application form",
+     *     description="Display the application form for a service with fee breakdown",
+     *     operationId="showServiceApply",
+     *     tags={"Bookings"},
+     *
+     *     @OA\Parameter(
+     *         name="service",
+     *         in="path",
+     *         description="Service slug",
+     *         required=true,
+     *
+     *         @OA\Schema(type="string")
+     *     ),
+     *
+     *     @OA\Response(
+     *         response=200,
+     *         description="Application form with fee breakdown",
+     *     ),
+     *     @OA\Response(
+     *         response=404,
+     *         description="Service not found or not available",
+     *     ),
+     *     security={{"sanctum": {}, "api_key": {}}}
+     * )
+     */
     public function apply(Request $request, Service $service): View|RedirectResponse
     {
         $service->loadMissing('category');
@@ -115,6 +329,68 @@ class PublicServiceController extends Controller
         return view('bookings.apply', compact('service'));
     }
 
+    /**
+     * @OA\Post(
+     *     path="/services/{service}/apply",
+     *     summary="Submit service application",
+     *     description="Create a new service booking with document uploads",
+     *     operationId="createBooking",
+     *     tags={"Bookings"},
+     *
+     *     @OA\Parameter(
+     *         name="service",
+     *         in="path",
+     *         description="Service slug",
+     *         required=true,
+     *
+     *         @OA\Schema(type="string")
+     *     ),
+     *
+     *     @OA\RequestBody(
+     *         required=true,
+     *
+     *         @OA\MediaType(
+     *             mediaType="multipart/form-data",
+     *
+     *             @OA\Schema(
+     *                 required={"customer_name", "whatsapp_number", "booking_date", "booking_time"},
+     *
+     *                 @OA\Property(property="customer_name", type="string", maxLength=255, example="Rajesh Kumar"),
+     *                 @OA\Property(property="whatsapp_number", type="string", maxLength=20, example="9876543210"),
+     *                 @OA\Property(property="customer_email", type="string", format="email", example="rajesh@example.com"),
+     *                 @OA\Property(property="customer_notes", type="string", maxLength=2000, example="Please process urgently"),
+     *                 @OA\Property(property="booking_date", type="string", format="date", example="2026-12-20"),
+     *                 @OA\Property(property="booking_time", type="string", format="time", example="10:30"),
+     *                 @OA\Property(
+     *                     property="documents",
+     *                     type="array",
+     *
+     *                     @OA\Items(type="string", format="binary"),
+     *                     description="Document files (JPG, PNG, PDF) max 25MB each"
+     *                 )
+     *             )
+     *         )
+     *     ),
+     *
+     *     @OA\Response(
+     *         response=201,
+     *         description="Booking created successfully with tracking code",
+     *     ),
+     *     @OA\Response(
+     *         response=400,
+     *         description="Validation error",
+     *     ),
+     *     @OA\Response(
+     *         response=404,
+     *         description="Service not found or not available",
+     *     ),
+     *     @OA\Response(
+     *         response=422,
+     *         description="Validation failed",
+     *     ),
+     *     security={{"sanctum": {}, "api_key": {}}}
+     * )
+     */
     public function store(Request $request, Service $service): RedirectResponse
     {
         $service->loadMissing('category');

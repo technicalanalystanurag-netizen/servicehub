@@ -47,9 +47,19 @@ class RateLimitPublicEndpoints
             ], 429)->header('Retry-After', (string) $retryAfter);
         }
 
-        RateLimiter::hit($key, $decaySeconds);
-
         $response = $next($request);
+
+        // Public content forms (application, contact) can be resubmitted after a
+        // harmless validation error without burning the visitor's hourly quota.
+        // Auth endpoints keep counting every attempt so brute-force limits hold.
+        $validationFailed = ($config['skip_rejected'] ?? false)
+            && $request->hasSession()
+            && optional($request->session()->get('errors'))->isNotEmpty();
+
+        if ($response->getStatusCode() < 400 && ! $validationFailed) {
+            RateLimiter::hit($key, $decaySeconds);
+        }
+
         $response->header('X-RateLimit-Limit', (string) $maxAttempts);
         $response->header('X-RateLimit-Remaining', (string) RateLimiter::retriesLeft($key, $maxAttempts));
         $response->header('X-RateLimit-Reset', (string) now()->addSeconds(RateLimiter::availableIn($key))->timestamp);
@@ -65,6 +75,8 @@ class RateLimitPublicEndpoints
      *   max        - max attempts allowed
      *   decay_seconds - window in seconds (NOT minutes)
      *   type       - rate limiter type key prefix
+     *   skip_rejected - optional; validation-error responses do not consume quota
+     *                   (public content forms only, never auth endpoints)
      */
     private function getRateLimitConfig(Request $request): ?array
     {
@@ -96,9 +108,9 @@ class RateLimitPublicEndpoints
             'verification.resend' => ['max' => 3,  'decay_seconds' => 900,  'type' => 'verify_resend'], // 3 per 15 min
 
             // Service applications
-            'services.apply.store' => ['max' => 5,  'decay_seconds' => 3600, 'type' => 'apply'],       // 5 per hour
-            'services.custom-task.store' => ['max' => 3, 'decay_seconds' => 3600, 'type' => 'custom_task'], // 3 per hour
-            'services.online-form' => ['max' => 10, 'decay_seconds' => 3600, 'type' => 'online_form'],   // 10 per hour
+            'services.apply.store' => ['max' => 5,  'decay_seconds' => 3600, 'type' => 'apply', 'skip_rejected' => true],       // 5 per hour
+            'services.custom-task.store' => ['max' => 3, 'decay_seconds' => 3600, 'type' => 'custom_task', 'skip_rejected' => true], // 3 per hour
+            'services.online-form' => ['max' => 10, 'decay_seconds' => 3600, 'type' => 'online_form', 'skip_rejected' => true],   // 10 per hour
 
             // Tracking lookups
             'orders.track' => ['max' => 30, 'decay_seconds' => 60,   'type' => 'track'],        // 30 per minute
@@ -108,7 +120,7 @@ class RateLimitPublicEndpoints
             'documents.stream' => ['max' => 30, 'decay_seconds' => 60,   'type' => 'doc_stream'],   // 30 per minute
 
             // Contact form
-            'contact.store' => ['max' => 3,  'decay_seconds' => 3600, 'type' => 'contact'],      // 3 per hour
+            'contact.store' => ['max' => 3,  'decay_seconds' => 3600, 'type' => 'contact', 'skip_rejected' => true],      // 3 per hour
 
             // Default for other POST/PUT/PATCH/DELETE endpoints
             default => ['max' => 30, 'decay_seconds' => 3600, 'type' => 'default_write'],

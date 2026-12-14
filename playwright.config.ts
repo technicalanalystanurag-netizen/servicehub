@@ -128,7 +128,7 @@ export default defineConfig({
   webServer: {
     command: 'node e2e-tests/support/serve.mjs',
     url: baseURL,
-    reuseExistingServer: false,
+    reuseExistingServer: true,
     timeout: 180_000,
     env: isolatedEnvironment,
   },

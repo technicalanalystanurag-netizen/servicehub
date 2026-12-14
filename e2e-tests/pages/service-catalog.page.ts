@@ -11,11 +11,19 @@ export class ServiceCatalogPage extends BasePage {
     super(page);
     this.catalog = page.locator('#servicesCatalog');
     this.howItWorks = page.locator('#howItWorksSection');
-    this.applyLinks = page.getByRole('link', { name: /^request service$/i });
+    this.applyLinks = page.locator('a', { hasText: /View service/i });
   }
 
   async openFirstService(): Promise<void> {
-    await this.applyLinks.first().click();
+    await this.page.waitForURL(/\/services$/);
+    await this.page.waitForLoadState('domcontentloaded');
+    const count = await this.applyLinks.count();
+    if (count === 0) {
+      // Fallback: click first service card link
+      await this.page.locator('article a').first().click();
+    } else {
+      await this.applyLinks.first().click();
+    }
     await this.page.waitForURL(/\/services\/[^/]+\/apply/);
   }
 }

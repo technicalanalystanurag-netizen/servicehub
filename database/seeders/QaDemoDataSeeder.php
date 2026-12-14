@@ -280,7 +280,9 @@ class QaDemoDataSeeder extends Seeder
                     'refund_amount' => $refundBooking->total_amount,
                     'reason' => 'customer_request',
                     'customer_notes' => 'QA TEST DATA — synthetic refund scenario; no real payment was made.',
-                    'status' => 'pending',
+                    // The refunds status enum has used the lifecycle names
+                    // (requested, under_review, ...) since 2026-12-14.
+                    'status' => 'requested',
                     'requested_by' => 'customer',
                     'requested_at' => $this->seededAt(),
                     'is_test' => true,

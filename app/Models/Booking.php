@@ -13,6 +13,20 @@ class Booking extends Model
 {
     use HasFactory, Searchable;
 
+    // Booking status constants
+    public const STATUS_PENDING = 'pending';
+    public const STATUS_UNDER_REVIEW = 'under_review';
+    public const STATUS_APPROVED = 'approved';
+    public const STATUS_REJECTED = 'rejected';
+    public const STATUS_CANCELLED = 'cancelled';
+    public const STATUS_COMPLETED = 'completed';
+    public const STATUS_QUOTATION_SENT = 'quotation_sent';
+    public const STATUS_QUOTATION_ACCEPTED = 'quotation_accepted';
+    public const STATUS_QUOTATION_DECLINED = 'quotation_declined';
+    public const STATUS_QUOTATION_EXPIRED = 'quotation_expired';
+    public const STATUS_PAYMENT_PENDING = 'payment_pending';
+    public const STATUS_PAID = 'paid';
+
     // Payment status constants
     public const PAYMENT_STATUS_NOT_REQUIRED = 'not_required';
 

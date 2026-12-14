@@ -6,6 +6,7 @@ use App\Mail\AdminBookingNotification;
 use App\Mail\BookingStatusUpdatedMail;
 use App\Models\Booking;
 use App\Models\NotificationLog;
+use App\Models\Quotation;
 use App\Models\User;
 use App\Notifications\BookingConfirmationNotification;
 use Illuminate\Mail\Mailable;
@@ -254,6 +255,285 @@ class BookingNotificationService
                     'delivery_status' => 'failed',
                     'error_details' => $e->getMessage(),
                 ]);
+            }
+
+            return ['status' => 'failed', 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Send quotation prepared notification to the customer.
+     */
+    public function sendQuotationPrepared(Booking $booking, Quotation $quotation): array
+    {
+        $recipient = $booking->customer_email;
+
+        if (empty($recipient)) {
+            return ['status' => 'skipped', 'message' => 'No customer email.'];
+        }
+
+        try {
+            MailConfigurator::apply();
+
+            $log = NotificationLog::create([
+                'booking_id' => $booking->id,
+                'order_id' => $booking->id,
+                'channel' => 'email',
+                'recipient' => $recipient,
+                'event_type' => 'quotation_prepared',
+                'delivery_status' => 'pending',
+                'attempt_count' => 1,
+            ]);
+
+            MailConfigurator::mailer()->to($recipient)->send(new class($booking, $quotation) extends Mailable
+            {
+                use Queueable, SerializesModels;
+
+                public function __construct(public Booking $booking, public Quotation $quotation) {}
+
+                public function envelope(): Envelope
+                {
+                    return new Envelope(
+                        subject: 'Quotation Prepared - '.$this->quotation->reference_number,
+                    );
+                }
+
+                public function content(): Content
+                {
+                    $quotation = $this->quotation->loadMissing('items');
+
+                    return new Content(
+                        view: 'emails.quotation-prepared',
+                        with: [
+                            'booking' => $this->booking,
+                            'quotation' => $quotation,
+                            'trackingUrl' => route('orders.track', ['code' => $this->booking->tracking_code], false),
+                            'quotationUrl' => route('bookings.quotation.show', ['booking' => $this->booking->id], false),
+                            'validUntil' => $quotation->valid_until?->format('d M Y'),
+                            'totalPayable' => $quotation->total_payable,
+                        ],
+                    );
+                }
+            });
+
+            $log->update(['delivery_status' => 'sent', 'sent_at' => now()]);
+
+            return ['status' => 'sent', 'message' => 'Quotation prepared email sent.'];
+
+        } catch (\Exception $e) {
+            Log::error('Failed to send quotation prepared email', [
+                'booking_id' => $booking->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            if (isset($log)) {
+                $log->update(['delivery_status' => 'failed', 'error_details' => $e->getMessage()]);
+            }
+
+            return ['status' => 'failed', 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Send quotation accepted notification to admin.
+     */
+    public function sendQuotationAccepted(Booking $booking, Quotation $quotation): array
+    {
+        $adminEmail = $this->getAdminEmail();
+
+        if (empty($adminEmail)) {
+            return ['status' => 'skipped', 'message' => 'No admin email configured.'];
+        }
+
+        try {
+            MailConfigurator::apply();
+
+            $log = NotificationLog::create([
+                'booking_id' => $booking->id,
+                'order_id' => $booking->id,
+                'channel' => 'email',
+                'recipient' => $adminEmail,
+                'event_type' => 'quotation_accepted',
+                'delivery_status' => 'pending',
+                'attempt_count' => 1,
+            ]);
+
+            MailConfigurator::mailer()->to($adminEmail)->send(new class($booking, $quotation) extends Mailable
+            {
+                use Queueable, SerializesModels;
+
+                public function __construct(public Booking $booking, public Quotation $quotation) {}
+
+                public function envelope(): Envelope
+                {
+                    return new Envelope(
+                        subject: 'Quotation Accepted - '.$this->quotation->reference_number,
+                    );
+                }
+
+                public function content(): Content
+                {
+                    return new Content(
+                        view: 'emails.quotation-accepted',
+                        with: [
+                            'booking' => $this->booking,
+                            'quotation' => $this->quotation,
+                            'trackingUrl' => route('orders.track', ['code' => $this->booking->tracking_code], false),
+                            'totalPayable' => $this->quotation->total_payable,
+                        ],
+                    );
+                }
+            });
+
+            $log->update(['delivery_status' => 'sent', 'sent_at' => now()]);
+
+            return ['status' => 'sent', 'message' => 'Quotation accepted email sent to admin.'];
+
+        } catch (\Exception $e) {
+            Log::error('Failed to send quotation accepted email', [
+                'booking_id' => $booking->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            if (isset($log)) {
+                $log->update(['delivery_status' => 'failed', 'error_details' => $e->getMessage()]);
+            }
+
+            return ['status' => 'failed', 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Send quotation declined notification to admin.
+     */
+    public function sendQuotationDeclined(Booking $booking, Quotation $quotation): array
+    {
+        $adminEmail = $this->getAdminEmail();
+
+        if (empty($adminEmail)) {
+            return ['status' => 'skipped', 'message' => 'No admin email configured.'];
+        }
+
+        try {
+            MailConfigurator::apply();
+
+            $log = NotificationLog::create([
+                'booking_id' => $booking->id,
+                'order_id' => $booking->id,
+                'channel' => 'email',
+                'recipient' => $adminEmail,
+                'event_type' => 'quotation_declined',
+                'delivery_status' => 'pending',
+                'attempt_count' => 1,
+            ]);
+
+            MailConfigurator::mailer()->to($adminEmail)->send(new class($booking, $quotation) extends Mailable
+            {
+                use Queueable, SerializesModels;
+
+                public function __construct(public Booking $booking, public Quotation $quotation) {}
+
+                public function envelope(): Envelope
+                {
+                    return new Envelope(
+                        subject: 'Quotation Declined - '.$this->quotation->reference_number,
+                    );
+                }
+
+                public function content(): Content
+                {
+                    return new Content(
+                        view: 'emails.quotation-declined',
+                        with: [
+                            'booking' => $this->booking,
+                            'quotation' => $this->quotation,
+                            'trackingUrl' => route('orders.track', ['code' => $this->booking->tracking_code], false),
+                        ],
+                    );
+                }
+            });
+
+            $log->update(['delivery_status' => 'sent', 'sent_at' => now()]);
+
+            return ['status' => 'sent', 'message' => 'Quotation declined email sent to admin.'];
+
+        } catch (\Exception $e) {
+            Log::error('Failed to send quotation declined email', [
+                'booking_id' => $booking->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            if (isset($log)) {
+                $log->update(['delivery_status' => 'failed', 'error_details' => $e->getMessage()]);
+            }
+
+            return ['status' => 'failed', 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Send quotation clarification requested notification to admin.
+     */
+    public function sendQuotationClarificationRequested(Booking $booking, Quotation $quotation, string $note): array
+    {
+        $adminEmail = $this->getAdminEmail();
+
+        if (empty($adminEmail)) {
+            return ['status' => 'skipped', 'message' => 'No admin email configured.'];
+        }
+
+        try {
+            MailConfigurator::apply();
+
+            $log = NotificationLog::create([
+                'booking_id' => $booking->id,
+                'order_id' => $booking->id,
+                'channel' => 'email',
+                'recipient' => $adminEmail,
+                'event_type' => 'quotation_clarification',
+                'delivery_status' => 'pending',
+                'attempt_count' => 1,
+            ]);
+
+            MailConfigurator::mailer()->to($adminEmail)->send(new class($booking, $quotation, $note) extends Mailable
+            {
+                use Queueable, SerializesModels;
+
+                public function __construct(public Booking $booking, public Quotation $quotation, public string $note) {}
+
+                public function envelope(): Envelope
+                {
+                    return new Envelope(
+                        subject: 'Quotation Clarification Requested - '.$this->quotation->reference_number,
+                    );
+                }
+
+                public function content(): Content
+                {
+                    return new Content(
+                        view: 'emails.quotation-clarification',
+                        with: [
+                            'booking' => $this->booking,
+                            'quotation' => $this->quotation,
+                            'note' => $this->note,
+                            'trackingUrl' => route('orders.track', ['code' => $this->booking->tracking_code], false),
+                        ],
+                    );
+                }
+            });
+
+            $log->update(['delivery_status' => 'sent', 'sent_at' => now()]);
+
+            return ['status' => 'sent', 'message' => 'Quotation clarification email sent to admin.'];
+
+        } catch (\Exception $e) {
+            Log::error('Failed to send quotation clarification email', [
+                'booking_id' => $booking->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            if (isset($log)) {
+                $log->update(['delivery_status' => 'failed', 'error_details' => $e->getMessage()]);
             }
 
             return ['status' => 'failed', 'error' => $e->getMessage()];

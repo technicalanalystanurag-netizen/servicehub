@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Middleware\RateLimitPublicEndpoints;
 use App\Models\Service;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
@@ -22,14 +23,15 @@ class RateLimitResponseTest extends TestCase
      */
     public function test_throttled_application_post_renders_the_rate_limit_page(): void
     {
+        $user = User::factory()->create();
         $service = Service::factory()->create(['is_active' => true]);
         $endpoint = '/services/'.$service->slug.'/apply';
 
         for ($attempt = 1; $attempt <= 5; $attempt++) {
-            $this->post($endpoint, ['customer_name' => ''])->assertRedirect();
+            $this->actingAs($user)->post($endpoint, ['customer_name' => ''])->assertRedirect();
         }
 
-        $response = $this->post($endpoint, ['customer_name' => '']);
+        $response = $this->actingAs($user)->post($endpoint, ['customer_name' => '']);
 
         $response->assertStatus(429);
         $response->assertSee('429 Too Many Requests');

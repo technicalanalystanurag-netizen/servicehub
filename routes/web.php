@@ -17,6 +17,7 @@ use App\Http\Controllers\ProfilePhotoController;
 use App\Http\Controllers\Provider\Auth\ProviderSessionController;
 use App\Http\Controllers\Provider\ProviderPortalController;
 use App\Http\Controllers\PublicServiceController;
+use App\Http\Controllers\QuotationController;
 use App\Http\Controllers\ReceiptController;
 use App\Http\Controllers\RefundController;
 use App\Http\Controllers\ServiceController;
@@ -122,6 +123,12 @@ Route::middleware('auth')->group(function () {
     Route::get('/refunds', [RefundController::class, 'index'])->name('refunds.index');
     // View specific refund
     Route::get('/refunds/{refund}', [RefundController::class, 'show'])->name('refunds.show');
+
+    // Customer quotation lifecycle
+    Route::get('/bookings/{booking}/quotation', [QuotationController::class, 'show'])->name('bookings.quotation.show');
+    Route::post('/bookings/{booking}/quotation/accept', [QuotationController::class, 'accept'])->name('bookings.quotation.accept');
+    Route::post('/bookings/{booking}/quotation/decline', [QuotationController::class, 'decline'])->name('bookings.quotation.decline');
+    Route::post('/bookings/{booking}/quotation/clarify', [QuotationController::class, 'clarify'])->name('bookings.quotation.clarify');
 });
 
 Route::middleware('admin')->group(function () {
@@ -132,6 +139,12 @@ Route::middleware('admin')->group(function () {
     Route::patch('/admin/refunds/{refund}/approve', [RefundController::class, 'approve'])->name('admin.refunds.approve');
     Route::patch('/admin/refunds/{refund}/reject', [RefundController::class, 'reject'])->name('admin.refunds.reject');
     Route::get('/admin/refunds/{refund}', [RefundController::class, 'show'])->name('admin.refunds.show');
+
+    // Admin quotation lifecycle
+    Route::post('/admin/bookings/{booking}/quotations', [QuotationController::class, 'store'])->name('admin.quotations.store');
+    Route::get('/admin/quotations/{quotation}', [QuotationController::class, 'adminShow'])->name('admin.quotations.show');
+    Route::put('/admin/quotations/{quotation}', [QuotationController::class, 'update'])->name('admin.quotations.update');
+    Route::post('/admin/quotations/{quotation}/send', [QuotationController::class, 'send'])->name('admin.quotations.send');
 });
 
 // Secure document access (signed URLs with encryption at rest)

@@ -344,7 +344,23 @@ class BookingController extends Controller
 
     private function statuses(): array
     {
-        return ['pending', 'approved', 'in_progress', 'completion_review', 'rejected', 'completed', 'cancelled'];
+        return [
+            'pending',
+            'quotation_sent',
+            'quotation_accepted',
+            'quotation_declined',
+            'quotation_expired',
+            'payment_pending',
+            'paid',
+            'assigned',
+            'approved',
+            'in_progress',
+            'needs_info',
+            'completion_review',
+            'rejected',
+            'completed',
+            'cancelled',
+        ];
     }
 
     private function redirectAdminFromCustomerBookings(Request $request): ?RedirectResponse

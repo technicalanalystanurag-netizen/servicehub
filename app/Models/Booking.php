@@ -7,6 +7,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOneThrough;
+use App\Models\Quotation;
+use App\Models\PaymentTransaction;
+use App\Models\BookingStatusHistory;
 use Laravel\Scout\Searchable;
 
 class Booking extends Model
@@ -108,6 +111,26 @@ class Booking extends Model
     public function operatorAssignments(): HasMany
     {
         return $this->hasMany(OperatorBooking::class);
+    }
+
+    public function quotation(): BelongsTo
+    {
+        return $this->belongsTo(Quotation::class);
+    }
+
+    public function quotations(): HasMany
+    {
+        return $this->hasMany(Quotation::class)->orderByDesc('version');
+    }
+
+    public function paymentTransactions(): HasMany
+    {
+        return $this->hasMany(PaymentTransaction::class)->orderByDesc('id');
+    }
+
+    public function statusHistory(): HasMany
+    {
+        return $this->hasMany(BookingStatusHistory::class)->orderByDesc('created_at');
     }
 
     public function currentOperator(): HasOneThrough

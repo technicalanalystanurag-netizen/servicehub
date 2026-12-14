@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Service;
 use App\Models\ServiceCategory;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -136,9 +137,10 @@ class PublicServiceCatalogTest extends TestCase
     #[Test]
     public function service_application_page_shows_a_summary_and_associates_labels_with_fields(): void
     {
+        $user = User::factory()->create();
         $service = Service::factory()->create(['is_active' => true, 'name' => 'Aadhaar Form Assistance']);
 
-        $response = $this->get(route('services.apply', $service));
+        $response = $this->actingAs($user)->get(route('services.apply', $service));
 
         $response->assertOk();
         $response->assertSee('Digital Cafe service charge');

@@ -19,6 +19,7 @@ class ServicePricingTest extends TestCase
     #[Test]
     public function unapproved_cafe_charges_are_not_displayed_or_bookable(): void
     {
+        $user = User::factory()->create();
         $service = Service::factory()->create([
             'name' => 'Pending Fee Service',
             'price' => 987,
@@ -32,10 +33,12 @@ class ServicePricingTest extends TestCase
             ->assertSee('Pending')
             ->assertDontSee('₹987.00');
 
-        $this->get(route('services.apply', $service))
+        $this->actingAs($user)
+            ->get(route('services.apply', $service))
             ->assertRedirect(route('services.show', $service));
 
-        $this->post(route('services.apply.store', $service))
+        $this->actingAs($user)
+            ->post(route('services.apply.store', $service))
             ->assertRedirect(route('services.show', $service));
 
         $this->assertDatabaseCount('bookings', 0);
@@ -66,6 +69,7 @@ class ServicePricingTest extends TestCase
     #[Test]
     public function unpublished_services_are_hidden_even_when_the_legacy_active_flag_is_set(): void
     {
+        $user = User::factory()->create();
         $service = Service::factory()->create([
             'name' => 'Awaiting Publication Approval',
             'public_approved_at' => null,
@@ -79,7 +83,8 @@ class ServicePricingTest extends TestCase
         $this->get(route('services.show', $service))
             ->assertNotFound();
 
-        $this->get(route('services.apply', $service))
+        $this->actingAs($user)
+            ->get(route('services.apply', $service))
             ->assertNotFound();
     }
 

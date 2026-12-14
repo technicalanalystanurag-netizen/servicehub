@@ -429,13 +429,29 @@ class PaymentController extends Controller
     /**
      * Resolve the idempotency key from a Cashfree webhook payload.
      * Cashfree may include an idempotency key in the webhook headers or payload.
+     * Falls back to a deterministic hash of (order_id + payment_id + amount) when
+     * the gateway does not send one, so duplicate deliveries are still detected.
      */
     protected function webhookIdempotencyKey(object $eventData): ?string
     {
-        return $eventData->idempotency_key
+        $key = $eventData->idempotency_key
             ?? $eventData->data->idempotency_key
             ?? $eventData->data->payment->idempotency_key
             ?? null;
+
+        if ($key !== null) {
+            return $key;
+        }
+
+        $orderId = $this->webhookOrderId($eventData);
+        $paymentId = $this->webhookPaymentId($eventData);
+        $amount = $this->webhookAmount($eventData);
+
+        if ($orderId !== null && $paymentId !== null && $amount !== null) {
+            return 'pay-'.hash('sha256', "{$orderId}|{$paymentId}|{$amount}");
+        }
+
+        return null;
     }
 
     /**
@@ -806,15 +822,7 @@ class PaymentController extends Controller
             }
         }
 
-        // Guest with tracking code (check via session or query param)
-        if (! auth()->check() && ! session('operator_id') && ! auth()->guard('provider')->check()) {
-            // Allow if they have the tracking code in session or recent query
-            $trackingCode = session('tracking_code') ?? request()->query('code');
-            if ($trackingCode && $booking->tracking_code === $trackingCode) {
-                return true;
-            }
-        }
-
+        // Guest access is not permitted for payment initiation — authentication required.
         return false;
     }
 

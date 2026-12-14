@@ -73,7 +73,7 @@ class ProviderPortalController extends Controller
     {
         $this->authorizeBooking($booking);
 
-        if ($booking->payment_status !== 'approved') {
+        if ($booking->payment_status !== Booking::PAYMENT_STATUS_APPROVED) {
             return back()->with('error', 'Payment must be approved by admin before you can accept this booking.');
         }
 
@@ -99,7 +99,7 @@ class ProviderPortalController extends Controller
     {
         $this->authorizeBooking($booking);
 
-        if ($booking->payment_status !== 'approved') {
+        if ($booking->payment_status !== Booking::PAYMENT_STATUS_APPROVED) {
             return back()->with('error', 'Payment must be approved by admin before you can reject this booking.');
         }
 
@@ -129,7 +129,7 @@ class ProviderPortalController extends Controller
     {
         $this->authorizeBooking($booking);
 
-        if ($booking->payment_status !== 'approved') {
+        if ($booking->payment_status !== Booking::PAYMENT_STATUS_APPROVED) {
             return back()->with('error', 'Payment must be approved by admin before you can update this job.');
         }
 

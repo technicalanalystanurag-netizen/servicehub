@@ -6,11 +6,15 @@ use App\Models\Booking;
 use App\Models\Quotation;
 use App\Services\AuditLogger;
 use App\Services\PricingCalculationService;
+use App\Services\SlaService;
 use Illuminate\Support\Facades\Cache;
 
 class BookingObserver
 {
-    public function __construct(protected AuditLogger $audit) {}
+    public function __construct(
+        protected AuditLogger $audit,
+        protected SlaService $slaService
+    ) {}
 
     public function created(Booking $booking): void
     {
@@ -25,6 +29,9 @@ class BookingObserver
                 'service' => $booking->service?->name,
             ]
         );
+
+        // Record SLA event: request received
+        $this->slaService->recordEvent($booking, 'request_received', 'request');
 
         // Auto-create quotation for fixed-price services (no customer approval needed)
         if ($booking->service && $booking->service->isFixedPrice()) {
@@ -105,6 +112,35 @@ class BookingObserver
                     : "Booking {$booking->tracking_code} status changed from {$from} to {$to}.",
                 ['from' => $from, 'to' => $to]
             );
+
+            // Record SLA event for status change
+            $eventType = match ($to) {
+                'under_review' => 'admin_reviewed',
+                'approved' => 'quotation_sent',
+                'payment_pending' => 'payment_confirmed',
+                'assigned' => 'operator_assigned',
+                'accepted' => 'operator_accepted',
+                'in_progress' => 'processing_started',
+                'completion_review' => 'admin_reviewed',
+                'completed' => 'completed',
+                default => null,
+            };
+
+            if ($eventType) {
+                $stage = match ($to) {
+                    'under_review' => 'review',
+                    'approved' => 'quotation',
+                    'payment_pending' => 'payment',
+                    'assigned' => 'assignment',
+                    'accepted' => 'processing',
+                    'in_progress' => 'processing',
+                    'completion_review' => 'review',
+                    'completed' => 'completion',
+                    default => 'processing',
+                };
+
+                $this->slaService->recordEvent($booking, $eventType, $stage);
+            }
         }
 
         if ($booking->wasChanged('payment_status')) {

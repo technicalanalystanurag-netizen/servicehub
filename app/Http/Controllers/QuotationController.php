@@ -47,14 +47,20 @@ class QuotationController extends Controller
         $service = $serviceId ? Service::find($serviceId) : $booking->service;
 
         // Business rule: Government fee and tax must use officially verified values
-        // from the Service model, or be explicitly labeled as variable/pending.
+        // from the Service model. Reject mismatches instead of silently accepting.
         if ($service->hasVerifiedGovernmentFee() && abs((float) $validated['government_fee'] - (float) $service->government_fee) > 0.009) {
-            $validated['processing_notes'] = trim((string) ($validated['processing_notes'] ?? ''))
-                ."\nNOTE: Government fee (?".number_format((float) $validated['government_fee'], 2).') differs from verified value (?'.number_format((float) $service->government_fee, 2).') - not officially verified.';
+            $request->validate([
+                'government_fee' => ['required', function ($attribute, $value, $fail) use ($service) {
+                    $fail('Government fee ('.number_format((float) $value, 2).') does not match the verified value ('.number_format((float) $service->government_fee, 2).') for this service.');
+                }],
+            ]);
         }
         if ($service->hasVerifiedTaxAmount() && abs((float) ($validated['tax_amount'] ?? 0) - (float) $service->tax_amount) > 0.009) {
-            $validated['processing_notes'] = trim((string) ($validated['processing_notes'] ?? ''))
-                ."\nNOTE: Tax (?".number_format((float) ($validated['tax_amount'] ?? 0), 2).') differs from verified value (?'.number_format((float) $service->tax_amount, 2).') - not officially verified.';
+            $request->validate([
+                'tax_amount' => ['required', function ($attribute, $value, $fail) use ($service) {
+                    $fail('Tax ('.number_format((float) $value, 2).') does not match the verified value ('.number_format((float) $service->tax_amount, 2).') for this service.');
+                }],
+            ]);
         }
 
         // Government fee must never automatically become Digital Cafe revenue.

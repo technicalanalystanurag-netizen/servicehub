@@ -98,7 +98,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/bookings/{booking}/payment/return', [PaymentController::class, 'return'])->name('bookings.payment.return');
 });
 
-Route::post('/payment/webhook', [PaymentController::class, 'webhook'])->name('payment.webhook');
+Route::post('/payment/webhook', [PaymentController::class, 'webhook'])
+    ->name('payment.webhook')
+    ->middleware('throttle:30,1');
 
 // Policy pages
 Route::get('/privacy', [PolicyController::class, 'privacy'])->name('privacy');

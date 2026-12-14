@@ -22,6 +22,8 @@ class Booking extends Model
 
     public const PAYMENT_STATUS_PENDING_REVIEW = 'pending_review';
 
+    public const PAYMENT_STATUS_APPROVED = 'approved';
+
     public const PAYMENT_STATUS_PROCESSING = 'processing';
 
     public const PAYMENT_STATUS_PAID = 'paid';
@@ -41,6 +43,7 @@ class Booking extends Model
         self::PAYMENT_STATUS_CREATED,
         self::PAYMENT_STATUS_PENDING,
         self::PAYMENT_STATUS_PENDING_REVIEW,
+        self::PAYMENT_STATUS_APPROVED,
         self::PAYMENT_STATUS_PROCESSING,
         self::PAYMENT_STATUS_PAID,
         self::PAYMENT_STATUS_FAILED,

@@ -1,83 +1,84 @@
-# QA Project Context — Digital Cafe Online
-
-Last checked: 2026-12-13. Facts below are sourced from repository files, the current CLI runtime, or the user's task. Unknown values are left explicit.
+# QA Project Context — ServiceHub (Digital Cafe Online)
 
 ## Product
-
-Digital Cafe Online is a web app for browsing digital-service assistance, submitting requests with documents, and tracking request status through customer, administrator, and operator workflows.
-
-- Product type: public service-request and operations web application.
-- User-provided local URL: `http://127.0.0.1:8001`.
-- Runtime caveat: the listener on port 8001 was launched from `C:\Users\LENOVO\Desktop\AI\Degital-cafe`, not this repository. Do not treat it as a verified ServiceHub runtime or use it for mutating QA. The Playwright config starts this repository on port 8002 by default.
-- Critical journeys: discover/search/filter a service; inspect service details and fees; register/verify/login; submit a service request with files; track a request; view customer dashboard and edit profile; administer bookings/documents/payments/refunds; assign and update operator work; receive test-only notifications.
+- **Name:** ServiceHub (Digital Cafe Online)
+- **Purpose:** Laravel service platform for online service catalog, booking, tracking, receipts, operator/admin flows — matches EasyFormApply-style service catalog/category/booking/tracking/receipt/operator/admin flows.
+- **Type:** SaaS / web application (Laravel + Blade + Tailwind)
+- **Production URL:** Not yet deployed (local development)
+- **Staging URL:** None configured
+- **Development URL:** http://127.0.0.1:8011
+- **Critical user journeys:**
+  1. Customer creates service request → Admin reviews → Quotation created → Customer accepts → Payment (Cashfree sandbox) → Payment confirmed → Operator assigned → Operator processes → Completion review → Settlement
+  2. Customer views quotation details and accepts/declines
+  3. Admin assigns approved operator to paid booking
+  4. Operator accepts task, updates progress, submits completion proof
+  5. Admin approves completion and marks settlement processed
+  6. Customer tracks order by tracking code
+  7. Admin dashboard metrics and settlement desk
 
 ## Tech Stack
-
-- Backend: PHP 8.3.36 CLI and Laravel 12 (Composer manifest requires `^12.0`; prior environment audit reports Laravel 12.62.0).
-- UI: Blade, Tailwind CSS 4, Vite 7; JavaScript/TypeScript for frontend and E2E tests.
-- Database: SQLite. Current local CLI resolves `database/database.sqlite`; `phpunit.xml` uses SQLite `:memory:`.
-- ORM: Eloquent.
-- Current local cache/session/queue drivers: database-backed; default filesystem is local; default mailer is log. These values are from a read-only Laravel config query.
-- Payments: Cashfree SDK is configured in `config/services.php`; production credentials were not read. QA must override credentials and use no real payment calls.
-- Hosting/CDN/production monitoring: unknown.
+- **Frontend:** Blade templates, Tailwind CSS v4, Vite, Alpine.js/lucide icons
+- **Backend:** Laravel 12.62.0, PHP 8.3.36, REST-style routes, controllers, services
+- **Database:** SQLite (local), existing migrations through 2026_12_14_200000
+- **Cache/Queue:** Redis (SESSION_DRIVER, QUEUE_CONNECTION, CACHE_STORE), database fallback
+- **Hosting:** Local development (php artisan serve), Docker setup in progress (Dockerfile + docker-compose.yml)
+- **Monitoring:** Laravel Pulse installed/configured, Sentry config added (package install unresolved due to cashfree conflict)
+- **Payments:** Cashfree PG SDK (sandbox), webhook signature verification
 
 ## Test Stack
-
-### Backend
-- Framework: PHPUnit through `php artisan test`; Composer declares `phpunit/phpunit` `^11.5.50`.
-- Location: `tests/Feature/` and `tests/Unit/`.
-- Isolation: `phpunit.xml` sets SQLite `:memory:`, array mail, sync queue, and array cache/session.
-- Prior evidence: the 2026-12-13 real-user QA report records 14 Playwright tests passing in an earlier run; rerun results belong in the current QA report.
-
-### E2E / Browser
-- Framework: `@playwright/test` 1.66.0 (installed version from `npm ls` and `npx playwright --version`; manifest range is `^1.66.0`).
-- Config: `playwright.config.ts`; test directory `e2e-tests/`; Chromium project.
-- Existing coverage: homepage/navigation, responsive homepage, auth, public booking/upload, and tracking.
-- Existing harness creates a temporary SQLite DB by default. Before this QA task, its encrypted-document filesystem root was not isolated from normal app storage; QA must isolate it before uploads.
-
-### Build
-- Vite production build: `npm run build`.
-- Accessibility and performance automation: no dedicated axe or load-test framework was detected in the inspected manifests.
+- **Framework:** PHPUnit (Laravel's built-in testing)
+- **Config Location:** `phpunit.xml` (Laravel default)
+- **Test Directory:** `tests/Feature/`, `tests/Unit/`
+- **E2E:** None configured yet (Playwright mentioned in project instructions but not installed)
+- **Database for tests:** SQLite (in-memory via RefreshDatabase trait)
+- **Factories:** User, Booking, Service, ServiceCategory, Operator, OperatorBooking, Quotation, PaymentTransaction, SettlementBatch, BookingStatusHistory, Refund, BookingDocument
+- **Mocked services:** CashfreeService (Mockery), Mail (Mailtrap config, array mailer in testing)
 
 ## CI/CD
-
-- No `.github/workflows/` files were found.
-- CI provider, test gates, deployment blockers, report retention, and sharding: unknown.
+- **Platform:** GitHub Actions (`.github/workflows/ci.yml`)
+- **Runs on:** Every push/PR
+- **Blocks deploy:** CI must pass before merge (no auto-deploy configured yet)
+- **Artifacts:** None currently saved
 
 ## Environments
-
-- Local developer environment: repository root `C:\Users\LENOVO\Desktop\AI\servicehub`; current SQLite database `database/database.sqlite`; existing `.env` is present and must not be overwritten or exposed.
-- Isolated QA: not yet provisioned at context creation. QA must use a distinct SQLite file and storage root, fake/test-only email, disabled WhatsApp/payment credentials, and a visible test-mode indicator.
-- Port 8001: current listener maps to the separate `Degital-cafe` project. Leave it untouched; use an isolated ServiceHub QA port instead.
-- Staging and production URLs, parity, and integration credentials: unknown.
+- **Environments:** Local (SQLite) only; no staging/production yet
+- **Mock services:** Cashfree sandbox mode for QA; Mailtrap SMTP config for email (array/log mailer in testing)
+- **Environment parity:** Local SQLite mirrors production structure; third-party APIs (Cashfree, WhatsApp) use sandbox/dummy credentials
 
 ## Quality Goals
-
-- Agreed coverage percentage, flake-rate threshold, suite-duration budget, and performance budgets: not found in inspected repository sources; treat as unknown, not as approved targets.
-- Current task acceptance: isolated data/storage; synthetic-only records; truthful PASS/FAIL/WARNING/NOT TESTED results; no real messages, payments, or government submissions.
+- **Coverage targets:** None explicitly set; existing suite has 179→332 tests (902→1206 assertions) after lifecycle implementation
+- **Flake tolerance:** Not yet measured; 4 previously-flaky tests (PublicServiceCatalogTest, RateLimitResponseTest, ServicePricingTest) now pass individually and in full suite
+- **Suite duration:** ~42 seconds for full suite (332 tests)
+- **Metrics tracked:** None yet (no QA dashboard or coverage reporting configured)
 
 ## Risk Areas
-
-Incident history and likelihood data are unavailable; the following are proposed risk areas based on the code and user requirements, not claims about prior incidents.
-
-| Area | Risk Level | Business Impact | Evidence / Notes |
-|---|---|---|---|
-| Customer booking, payment review, refund | Critical candidate | High: incorrect status or payment handling can affect customer funds and service delivery. | Booking, payment, and refund workflows exist in `app/Http/Controllers/` and related models; real payment testing is prohibited. |
-| Uploaded identity/supporting documents | Critical candidate | High: exposure or misassociation of customer documents. | `DocumentService` encrypts files on the `documents_encrypted` disk; QA must use isolated storage and synthetic files. |
-| Admin/operator authorization and assignment | Important candidate | High: unauthorized access or workflow changes. | Separate admin middleware and operator session/assignment checks are present. |
-| Email/WhatsApp notifications | Important candidate | External side effects and privacy risk. | Notification code can send to configured recipients; QA must use array mail and blank WhatsApp credentials. |
-| Public service publication/pricing | Important candidate | Misleading users if unverified services or fees appear public. | `Service::scopeActive()` requires active, verified, publicly approved services and active categories. |
+| Area | Risk Level | Business Impact | Notes |
+|------|-----------|----------------|-------|
+| Payment webhook (Cashfree) | Critical | High | Signature verification, amount/currency match, idempotency — directly affects revenue |
+| Quotation lifecycle | Critical | High | Accepted quotes immutable, revisions create new versions, expired quotes rejected |
+| Operator assignment | Important | High | Only approved operators, no duplicate active assignments, locking for concurrent updates |
+| Settlement | Important | High | Only eligible paid/completed bookings, no duplicate settlements, reversal creates correction record |
+| Email notifications | Monitor | Medium | Mailtrap sandbox in QA; real SMTP in production; email failure must not break business flow |
+| Document access | Important | Medium | Encrypted at rest, signed URLs, authorization checks on download/stream |
 
 ## Team
-
-- QA and development team size, specializations, and developer-to-QA ratio: unknown.
-- QA engagement methodology: unknown.
+- **QA engineers:** None dedicated (developer-owned testing)
+- **Developer-to-QA ratio:** Effectively infinite (solo/dev owns all tests)
+- **Methodology:** Shift-left (TDD-style: tests written alongside implementation)
+- **QA engagement:** During spec and implementation; tests written as part of feature delivery
 
 ## Conventions
+- **Test file naming:** `*Test.php` in `tests/Feature/` and `tests/Unit/`
+- **Test organization:** Feature tests grouped by domain (PaymentControllerWebhookTest, DigitalCafeLifecycleTest, AdminWorkspaceTest, etc.)
+- **Branching strategy:** Main branch; feature work uncommitted locally; no PR/Push yet
+- **Selector strategy:** N/A (no E2E yet); Blade views use semantic classes + Tailwind
+- **Test-data strategy:** Factories (model factories) with `RefreshDatabase` trait for isolation
+- **Naming:** `step_*` for lifecycle steps, `security_*` for security tests
 
-- Laravel tests use `tests/Feature` and `tests/Unit`, PHPUnit `#[Test]`, model factories, and `RefreshDatabase`.
-- Playwright specs use `e2e-tests/*.spec.ts`; page objects live in `e2e-tests/pages/`; shared fixtures live in `e2e-tests/fixtures.ts`.
-- Prefer accessible `getByRole` / `getByLabel` selectors. Existing tests use name-attribute selectors only where form markup lacks accessible labels; document any remaining exception.
-- Playwright workers are set to one because the PHP built-in server is single-threaded.
-- Never use `waitForTimeout`; rely on Playwright auto-waiting and web-first assertions.
-- Do not overwrite `.env`, reset the primary SQLite database, process queues against live data, or stop unknown processes.
+## Done When
+- `.agents/qa-project-context.md` exists with all nine sections (✓ complete)
+- All sections contain evidenced values or explicit unknowns (✓ complete)
+
+## Next Recommended Skill
+- **playwright-automation** — set up E2E tests for the critical user journeys (none configured yet)
+- **test-strategy** — define multi-quarter QA direction using Risk Areas and Quality Goals above

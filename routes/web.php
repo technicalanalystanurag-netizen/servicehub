@@ -127,9 +127,9 @@ Route::middleware('auth')->group(function () {
 
     // Customer quotation lifecycle
     Route::get('/bookings/{booking}/quotation', [QuotationController::class, 'show'])->name('bookings.quotation.show');
-    Route::post('/bookings/{booking}/quotation/accept', [QuotationController::class, 'accept'])->name('bookings.quotation.accept');
-    Route::post('/bookings/{booking}/quotation/decline', [QuotationController::class, 'decline'])->name('bookings.quotation.decline');
-    Route::post('/bookings/{booking}/quotation/clarify', [QuotationController::class, 'clarify'])->name('bookings.quotation.clarify');
+    Route::post('/bookings/{booking}/quotation/accept', [QuotationController::class, 'accept'])->name('bookings.quotation.accept')->middleware('throttle:10,1');
+    Route::post('/bookings/{booking}/quotation/decline', [QuotationController::class, 'decline'])->name('bookings.quotation.decline')->middleware('throttle:10,1');
+    Route::post('/bookings/{booking}/quotation/clarify', [QuotationController::class, 'clarify'])->name('bookings.quotation.clarify')->middleware('throttle:10,1');
 });
 
 Route::middleware('admin')->group(function () {

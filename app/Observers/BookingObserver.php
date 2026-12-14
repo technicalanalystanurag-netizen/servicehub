@@ -3,7 +3,9 @@
 namespace App\Observers;
 
 use App\Models\Booking;
+use App\Models\Quotation;
 use App\Services\AuditLogger;
+use App\Services\PricingCalculationService;
 use Illuminate\Support\Facades\Cache;
 
 class BookingObserver
@@ -21,6 +23,69 @@ class BookingObserver
                 'payment_status' => $booking->payment_status,
                 'total_amount' => $booking->total_amount,
                 'service' => $booking->service?->name,
+            ]
+        );
+
+        // Auto-create quotation for fixed-price services (no customer approval needed)
+        if ($booking->service && $booking->service->isFixedPrice()) {
+            $this->createAutoQuotationForFixedPriceService($booking);
+        }
+    }
+
+    /**
+     * Create an auto-accepted quotation for fixed-price services.
+     * Fixed-price services don't require customer quotation approval -
+     * the customer already sees and agrees to the price when booking.
+     */
+    protected function createAutoQuotationForFixedPriceService(Booking $booking): void
+    {
+        $pricingService = app(PricingCalculationService::class);
+        $pricing = $pricingService->calculatePricing(
+            $booking->service,
+            $booking->service->cafe_service_charge,
+            0.00, // no additional charges at booking time
+            0.00  // no discount at booking time
+        );
+
+        // Calculate validity: 30 days from now
+        $validUntil = now()->addDays(30);
+
+        $quotation = Quotation::create([
+            'reference_number' => (new Quotation)->generateReference(),
+            'booking_id' => $booking->id,
+            'customer_id' => $booking->user_id,
+            'service_id' => $booking->service_id,
+            'service_description' => $booking->service->name,
+            'processing_notes' => 'Auto-generated quotation for fixed-price service.',
+            'terms' => 'Fixed-price service. Payment required before operator assignment.',
+            'government_fee' => $pricing['government_fee'],
+            'cafe_service_charge' => $pricing['cafe_service_charge'],
+            'additional_charges' => $pricing['additional_charges'],
+            'tax_amount' => $pricing['tax_amount'],
+            'discount_amount' => $pricing['discount_amount'],
+            'total_payable' => $pricing['total_payable'],
+            'currency' => $pricing['currency'],
+            'valid_until' => $validUntil,
+            'status' => Quotation::STATUS_ACCEPTED, // Fixed-price: auto-accepted
+            'created_by' => $booking->user_id,
+            'version' => 1,
+        ]);
+
+        // Link quotation to booking
+        $booking->update([
+            'quotation_id' => $quotation->id,
+            'quotation_version' => $quotation->version,
+        ]);
+
+        $this->audit->log(
+            'quotation.auto_created',
+            $quotation,
+            "Auto-created quotation {$quotation->reference_number} for fixed-price booking {$booking->tracking_code}.",
+            [
+                'quotation_id' => $quotation->id,
+                'booking_id' => $booking->id,
+                'total_payable' => $pricing['total_payable'],
+                'pricing_type' => 'fixed',
             ]
         );
     }

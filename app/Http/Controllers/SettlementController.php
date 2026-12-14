@@ -94,9 +94,14 @@ class SettlementController extends Controller
             $cafeCharge = $quotation ? (float) $quotation->cafe_service_charge : (float) $booking->total_amount;
             $tax = $quotation ? (float) $quotation->tax_amount : 0;
 
-            // Commission configuration: admin-controlled percentage (default 80% to operator, 20% company)
-            // This is explicit and configurable - not hardcoded magic
-            $commissionPercentage = 80.0; // admin-configurable
+            // Commission configuration: admin-controlled percentage.
+            // Configurable via services.commission.operator_percent (env: COMMISSION_OPERATOR_PERCENT).
+            $commissionPercentage = (float) config('services.commission.operator_percent', 80.0);
+            if ($commissionPercentage < 0 || $commissionPercentage > 100) {
+                throw ValidationException::withMessages([
+                    'commission' => 'Commission percentage must be between 0 and 100.',
+                ]);
+            }
             $operatorEarning = round($cafeCharge * ($commissionPercentage / 100), 2);
             $companyShareAmount = round($cafeCharge - $operatorEarning, 2);
 

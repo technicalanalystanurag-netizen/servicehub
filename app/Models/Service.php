@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\TaxCalculationService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -46,6 +47,18 @@ class Service extends Model
         'is_active',
         'duration',
         'is_test',
+        'pricing_type',
+        'tax_jurisdiction',
+        'tax_treatment_type',
+        'tax_rate',
+        'tax_effective_date',
+        'discount_eligible',
+        'operator_earning_rule',
+        'operator_earning_value',
+        'refund_policy',
+        'sla_hours',
+        'response_deadline_hours',
+        'processing_deadline_hours',
     ];
 
     protected $casts = [
@@ -53,9 +66,12 @@ class Service extends Model
         'cafe_service_charge' => 'decimal:2',
         'government_fee' => 'decimal:2',
         'tax_amount' => 'decimal:2',
+        'tax_rate' => 'decimal:2',
+        'operator_earning_value' => 'decimal:2',
         'cafe_charge_approved_at' => 'datetime',
         'government_fee_verified_at' => 'datetime',
         'tax_verified_at' => 'datetime',
+        'tax_effective_date' => 'date',
         'research_verified_at' => 'datetime',
         'public_approved_at' => 'datetime',
         'cafe_charge_approved_by' => 'integer',
@@ -63,6 +79,7 @@ class Service extends Model
         'is_featured' => 'boolean',
         'is_active' => 'boolean',
         'is_test' => 'boolean',
+        'discount_eligible' => 'boolean',
     ];
 
     public function hasApprovedCafeCharge(): bool
@@ -111,7 +128,87 @@ class Service extends Model
 
     public function requiresManualQuote(): bool
     {
-        return $this->request_mode === 'manual_quote';
+        return $this->request_mode === 'manual_quote' || $this->pricing_type === 'manual_quote';
+    }
+
+    /**
+     * Get the pricing type: 'fixed' or 'manual_quote'.
+     */
+    public function getPricingType(): string
+    {
+        return $this->pricing_type ?? 'fixed';
+    }
+
+    /**
+     * Check if this service uses fixed pricing (no quotation required).
+     */
+    public function isFixedPrice(): bool
+    {
+        return $this->pricing_type === 'fixed';
+    }
+
+    /**
+     * Get tax calculation description for display.
+     */
+    public function getTaxDescription(): string
+    {
+        $taxService = app(TaxCalculationService::class);
+
+        return $taxService->getTaxDescription($this);
+    }
+
+    /**
+     * Calculate the complete pricing breakdown.
+     */
+    public function calculatePricing(
+        ?float $cafeServiceCharge = null,
+        ?float $additionalCharges = null,
+        ?float $discount = null
+    ): array {
+        $pricingService = app(PricingCalculationService::class);
+
+        return $pricingService->calculatePricing($this, $cafeServiceCharge, $additionalCharges, $discount);
+    }
+
+    /**
+     * Calculate operator earning for this service.
+     */
+    public function calculateOperatorEarning(float $cafeServiceCharge): array
+    {
+        $pricingService = app(PricingCalculationService::class);
+
+        return $pricingService->calculateOperatorEarning($this, $cafeServiceCharge);
+    }
+
+    /**
+     * Get admin pricing summary for display in forms.
+     */
+    public function getAdminPricingSummary(): array
+    {
+        $pricingService = app(PricingCalculationService::class);
+
+        return $pricingService->getAdminPricingSummary($this);
+    }
+
+    /**
+     * Check if the service has complete pricing configuration.
+     */
+    public function hasCompletePricing(): bool
+    {
+        if ($this->pricing_type === 'manual_quote') {
+            return true; // Manual quote services don't need pre-configured pricing
+        }
+
+        return $this->hasApprovedCafeCharge()
+            && app(TaxCalculationService::class)->isTaxComplete($this);
+    }
+
+    /**
+     * Check if this service allows discounts.
+     */
+    public function allowsDiscount(): bool
+    {
+        return (bool) $this->discount_eligible;
     }
 
     public function publicationStatusLabel(): string

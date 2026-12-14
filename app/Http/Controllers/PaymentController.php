@@ -271,6 +271,16 @@ class PaymentController extends Controller
             return;
         }
 
+        // Idempotency: ignore duplicate webhook deliveries with the same key
+        $idempotencyKey = $this->webhookIdempotencyKey($eventData);
+        if ($idempotencyKey && PaymentTransaction::where('idempotency_key', $idempotencyKey)->exists()) {
+            Log::info('Cashfree webhook: duplicate idempotency key ignored', [
+                'idempotency_key' => $idempotencyKey,
+            ]);
+
+            return;
+        }
+
         $booking = Booking::where('cashfree_order_id', $orderId)->first();
 
         if (! $booking) {
@@ -412,6 +422,18 @@ class PaymentController extends Controller
             ?? null;
 
         return $paymentId === null ? null : (string) $paymentId;
+    }
+
+    /**
+     * Resolve the idempotency key from a Cashfree webhook payload.
+     * Cashfree may include an idempotency key in the webhook headers or payload.
+     */
+    protected function webhookIdempotencyKey(object $eventData): ?string
+    {
+        return $eventData->idempotency_key
+            ?? $eventData->data->idempotency_key
+            ?? $eventData->data->payment->idempotency_key
+            ?? null;
     }
 
     /**

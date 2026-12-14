@@ -1134,4 +1134,39 @@ class DigitalCafeLifecycleTest extends TestCase
 
         $response->assertForbidden();
     }
+
+    /**
+     * Security: Settlement reversal creates correction record.
+     */
+    #[Test]
+    public function security_settlement_reversal_creates_correction_record(): void
+    {
+        $admin = $this->admin();
+        $operator = $this->operator();
+
+        $settlement = SettlementBatch::factory()->create([
+            'operator_id' => $operator->id,
+            'status' => 'paid',
+            'operator_payable' => 120.00,
+            'processed_by' => $admin->id,
+        ]);
+
+        $response = $this->actingAs($admin)
+            ->patch('/admin/settlements/'.$settlement->id.'/reverse', [
+                'reversal_reason' => 'Bank transfer failed - incorrect account details.',
+            ]);
+
+        $response->assertRedirect();
+        $response->assertSessionHas('success');
+
+        $this->assertDatabaseHas('settlement_batches', [
+            'id' => $settlement->id,
+            'status' => 'reversed',
+        ]);
+
+        $this->assertDatabaseHas('business_ledger_entries', [
+            'entry_type' => BusinessLedgerEntry::TYPE_REVERSAL,
+            'settlement_batch_id' => $settlement->id,
+        ]);
+    }
 }

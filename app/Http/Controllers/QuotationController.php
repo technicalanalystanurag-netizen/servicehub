@@ -6,6 +6,7 @@ use App\Models\Booking;
 use App\Models\BookingStatusHistory;
 use App\Models\Quotation;
 use App\Models\QuotationItem;
+use App\Models\Service;
 use App\Services\AuditLogger;
 use App\Services\BookingNotificationService;
 use Illuminate\Contracts\View\View;
@@ -40,6 +41,21 @@ class QuotationController extends Controller
             'valid_until' => ['required', 'date', 'after_or_equal:today'],
             'service_id' => ['nullable', 'exists:services,id'],
         ]);
+
+        // Resolve the service for this quotation (from validated input or booking)
+        $serviceId = $validated['service_id'] ?? null;
+        $service = $serviceId ? Service::find($serviceId) : $booking->service;
+
+        // Business rule: Government fee and tax must use officially verified values
+        // from the Service model, or be explicitly labeled as variable/pending.
+        if ($service->hasVerifiedGovernmentFee() && abs((float) $validated['government_fee'] - (float) $service->government_fee) > 0.009) {
+            $validated['processing_notes'] = trim((string) ($validated['processing_notes'] ?? ''))
+                ."\nNOTE: Government fee (?".number_format((float) $validated['government_fee'], 2).') differs from verified value (?'.number_format((float) $service->government_fee, 2).') - not officially verified.';
+        }
+        if ($service->hasVerifiedTaxAmount() && abs((float) ($validated['tax_amount'] ?? 0) - (float) $service->tax_amount) > 0.009) {
+            $validated['processing_notes'] = trim((string) ($validated['processing_notes'] ?? ''))
+                ."\nNOTE: Tax (?".number_format((float) ($validated['tax_amount'] ?? 0), 2).') differs from verified value (?'.number_format((float) $service->tax_amount, 2).') - not officially verified.';
+        }
 
         // Government fee must never automatically become Digital Cafe revenue.
         // It is stored separately and marked is_revenue=false on the item line.

@@ -47,6 +47,12 @@ return [
         'whatsapp_enabled' => env('ADMIN_WHATSAPP_NOTIFICATIONS_ENABLED', true),
     ],
 
+    'commission' => [
+        // Operator commission percentage (0-100). Default 80% to operator, 20% to company.
+        // Admin-controlled: set via COMMISSION_OPERATOR_PERCENT env var.
+        'operator_percent' => (float) env('COMMISSION_OPERATOR_PERCENT', 80.0),
+    ],
+
     'booking_notification' => [
         'admin_email' => env('BOOKING_NOTIFICATION_EMAIL', 'kushwahaanurag838036@gmail.com'),
     ],

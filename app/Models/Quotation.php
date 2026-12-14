@@ -56,16 +56,27 @@ class Quotation extends Model
     ];
 
     public const STATUS_DRAFT = 'draft';
+
     public const STATUS_SENT = 'sent';
+
     public const STATUS_ACCEPTED = 'accepted';
+
     public const STATUS_DECLINED = 'declined';
+
     public const STATUS_EXPIRED = 'expired';
+
     public const STATUS_REVISED = 'revised';
 
+    public const STATUS_NOT_REQUIRED = 'not_required';
+
     public const TYPE_GOV_FEE = 'govt_fee';
+
     public const TYPE_CAFE_CHARGE = 'cafe_charge';
+
     public const TYPE_ADDITIONAL = 'additional';
+
     public const TYPE_TAX = 'tax';
+
     public const TYPE_DISCOUNT = 'discount';
 
     public function booking(): BelongsTo
@@ -151,6 +162,56 @@ class Quotation extends Model
     public function isExpired(): bool
     {
         return $this->status === self::STATUS_EXPIRED || ($this->valid_until && $this->valid_until->isPast());
+    }
+
+    public function isNotRequired(): bool
+    {
+        return $this->status === self::STATUS_NOT_REQUIRED;
+    }
+
+    public function requiresCustomerAcceptance(): bool
+    {
+        return in_array($this->status, [self::STATUS_SENT, self::STATUS_DRAFT], true)
+            && ! $this->isExpired();
+    }
+
+    public function markAsNotRequired(?string $note = null): void
+    {
+        $this->update([
+            'status' => self::STATUS_NOT_REQUIRED,
+        ]);
+
+        // Note: booking status sync handled by QuotationTransitionService
+    }
+
+    public function markAsExpired(): void
+    {
+        if ($this->status === self::STATUS_SENT && ! $this->isExpired()) {
+            $this->update([
+                'status' => self::STATUS_EXPIRED,
+                'expired_at' => now(),
+            ]);
+        }
+    }
+
+    /**
+     * Get the pricing breakdown as an array for display/API.
+     */
+    public function getPricingBreakdown(): array
+    {
+        return [
+            'reference_number' => $this->reference_number,
+            'government_fee' => (float) $this->government_fee,
+            'cafe_service_charge' => (float) $this->cafe_service_charge,
+            'additional_charges' => (float) $this->additional_charges,
+            'tax_amount' => (float) $this->tax_amount,
+            'discount_amount' => (float) $this->discount_amount,
+            'total_payable' => (float) $this->total_payable,
+            'currency' => $this->currency,
+            'status' => $this->status,
+            'valid_until' => $this->valid_until?->format('Y-m-d'),
+            'is_government_fee_revenue' => false,
+        ];
     }
 
     public function canBeAccepted(): bool

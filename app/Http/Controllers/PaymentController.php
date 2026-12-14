@@ -36,7 +36,7 @@ class PaymentController extends Controller
             return response()->json(['error' => 'Unauthorized'], 403);
         }
 
-        if ($booking->payment_status === 'paid') {
+        if ($booking->payment_status === Booking::PAYMENT_STATUS_PAID) {
             return response()->json(['error' => 'Payment already completed'], 400);
         }
 
@@ -50,8 +50,10 @@ class PaymentController extends Controller
 
         // Validate amount from accepted quotation (immutable)
         $amount = (float) $quotation->total_payable;
+
+        // Handle zero-amount payments (fixed-price services with no charge)
         if ($amount <= 0) {
-            return response()->json(['error' => 'Invalid amount'], 400);
+            return $this->handleZeroAmountPayment($booking, $quotation);
         }
 
         // Prevent duplicate payment transaction for the same quotation
@@ -617,6 +619,142 @@ class PaymentController extends Controller
             }
 
             $this->receiptService->generateAndStoreReceipt($lockedBooking);
+        });
+    }
+
+    /**
+     * Handle zero-amount payments (fixed-price services with no charge).
+     * Creates a payment transaction record and marks the booking as paid
+     * without involving the payment gateway.
+     */
+    protected function handleZeroAmountPayment(Booking $booking, $quotation): JsonResponse
+    {
+        return DB::transaction(function () use ($booking, $quotation): JsonResponse {
+            $lockedBooking = Booking::whereKey($booking->id)->lockForUpdate()->first();
+
+            if (! $lockedBooking || $lockedBooking->payment_status === Booking::PAYMENT_STATUS_PAID) {
+                return response()->json(['error' => 'Payment already completed'], 400);
+            }
+
+            $idempotencyKey = (new PaymentTransaction)->generateIdempotencyKey();
+
+            // Create payment transaction record with $0 amount
+            PaymentTransaction::create([
+                'booking_id' => $lockedBooking->id,
+                'quotation_id' => $quotation->id,
+                'customer_id' => $lockedBooking->user_id,
+                'gateway_order_id' => 'zero_amount_'.$lockedBooking->tracking_code,
+                'gateway_payment_id' => 'zero_amount_'.$lockedBooking->tracking_code,
+                'amount' => 0.00,
+                'currency' => 'INR',
+                'status' => PaymentTransaction::STATUS_SUCCESS,
+                'idempotency_key' => $idempotencyKey,
+                'confirmed_at' => now(),
+            ]);
+
+            // Mark booking as paid
+            $lockedBooking->update([
+                'payment_status' => Booking::PAYMENT_STATUS_PAID,
+                'payment_id' => 'zero_amount_'.$lockedBooking->tracking_code,
+                'paid_at' => now(),
+                'payment_confirmed_at' => now(),
+            ]);
+
+            // Record status history
+            $this->recordBookingStatusHistory(
+                $lockedBooking,
+                $lockedBooking->payment_status === Booking::PAYMENT_STATUS_PAID ? 'paid' : 'pending',
+                Booking::PAYMENT_STATUS_PAID,
+                'system',
+                null,
+                'System',
+                'Zero-amount payment processed for fixed-price service.'
+            );
+
+            // Business ledger entries (govt fee never becomes revenue)
+            $govtFee = $quotation ? (float) $quotation->government_fee : 0;
+            $cafeCharge = $quotation ? (float) $quotation->cafe_service_charge : 0;
+            $tax = $quotation ? (float) $quotation->tax_amount : 0;
+            $total = 0.00; // Zero amount payment
+
+            BusinessLedgerEntry::create([
+                'entry_type' => BusinessLedgerEntry::TYPE_CUSTOMER_PAYMENT,
+                'booking_id' => $lockedBooking->id,
+                'quotation_id' => $quotation?->id,
+                'customer_id' => $lockedBooking->user_id,
+                'amount' => $total,
+                'currency' => 'INR',
+                'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+                'description' => 'Zero-amount payment for fixed-price service - booking '.$lockedBooking->tracking_code,
+                'reference' => 'zero_amount_'.$lockedBooking->tracking_code,
+                'recorded_at' => now(),
+                'recorded_by' => null,
+            ]);
+
+            if ($govtFee > 0) {
+                BusinessLedgerEntry::create([
+                    'entry_type' => BusinessLedgerEntry::TYPE_GOV_FEE_COLLECTED,
+                    'booking_id' => $lockedBooking->id,
+                    'quotation_id' => $quotation?->id,
+                    'customer_id' => $lockedBooking->user_id,
+                    'amount' => $govtFee,
+                    'currency' => 'INR',
+                    'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+                    'description' => 'Government fee collected (not Digital Cafe revenue) - booking '.$lockedBooking->tracking_code,
+                    'reference' => 'zero_amount_'.$lockedBooking->tracking_code,
+                    'recorded_at' => now(),
+                    'recorded_by' => null,
+                ]);
+            }
+
+            if ($cafeCharge > 0) {
+                BusinessLedgerEntry::create([
+                    'entry_type' => BusinessLedgerEntry::TYPE_CAFE_REVENUE,
+                    'booking_id' => $lockedBooking->id,
+                    'quotation_id' => $quotation?->id,
+                    'customer_id' => $lockedBooking->user_id,
+                    'amount' => $cafeCharge,
+                    'currency' => 'INR',
+                    'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+                    'description' => 'Digital Cafe service revenue - booking '.$lockedBooking->tracking_code,
+                    'reference' => 'zero_amount_'.$lockedBooking->tracking_code,
+                    'recorded_at' => now(),
+                    'recorded_by' => null,
+                ]);
+            }
+
+            if ($tax > 0) {
+                BusinessLedgerEntry::create([
+                    'entry_type' => BusinessLedgerEntry::TYPE_TAX_LIABILITY,
+                    'booking_id' => $lockedBooking->id,
+                    'quotation_id' => $quotation?->id,
+                    'customer_id' => $lockedBooking->user_id,
+                    'amount' => $tax,
+                    'currency' => 'INR',
+                    'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+                    'description' => 'Tax liability - booking '.$lockedBooking->tracking_code,
+                    'reference' => 'zero_amount_'.$lockedBooking->tracking_code,
+                    'recorded_at' => now(),
+                    'recorded_by' => null,
+                ]);
+            }
+
+            $this->receiptService->generateAndStoreReceipt($lockedBooking);
+
+            Log::info('Zero-amount payment processed', [
+                'booking_id' => $lockedBooking->id,
+                'tracking_code' => $lockedBooking->tracking_code,
+                'total_payable' => $lockedBooking->total_amount,
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'payment_link' => null,
+                'payment_session_id' => null,
+                'cf_order_id' => null,
+                'payment_transaction_id' => null,
+                'message' => 'Payment processed (zero amount).',
+            ]);
         });
     }
 

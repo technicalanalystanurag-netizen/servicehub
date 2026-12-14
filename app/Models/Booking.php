@@ -13,6 +13,43 @@ class Booking extends Model
 {
     use HasFactory, Searchable;
 
+    // Payment status constants
+    public const PAYMENT_STATUS_NOT_REQUIRED = 'not_required';
+
+    public const PAYMENT_STATUS_CREATED = 'created';
+
+    public const PAYMENT_STATUS_PENDING = 'pending';
+
+    public const PAYMENT_STATUS_PENDING_REVIEW = 'pending_review';
+
+    public const PAYMENT_STATUS_PROCESSING = 'processing';
+
+    public const PAYMENT_STATUS_PAID = 'paid';
+
+    public const PAYMENT_STATUS_FAILED = 'failed';
+
+    public const PAYMENT_STATUS_CANCELLED = 'cancelled';
+
+    public const PAYMENT_STATUS_PARTIALLY_REFUNDED = 'partially_refunded';
+
+    public const PAYMENT_STATUS_REFUNDED = 'refunded';
+
+    public const PAYMENT_STATUS_RECONCILIATION_REQUIRED = 'reconciliation_required';
+
+    public const ALL_PAYMENT_STATUSES = [
+        self::PAYMENT_STATUS_NOT_REQUIRED,
+        self::PAYMENT_STATUS_CREATED,
+        self::PAYMENT_STATUS_PENDING,
+        self::PAYMENT_STATUS_PENDING_REVIEW,
+        self::PAYMENT_STATUS_PROCESSING,
+        self::PAYMENT_STATUS_PAID,
+        self::PAYMENT_STATUS_FAILED,
+        self::PAYMENT_STATUS_CANCELLED,
+        self::PAYMENT_STATUS_PARTIALLY_REFUNDED,
+        self::PAYMENT_STATUS_REFUNDED,
+        self::PAYMENT_STATUS_RECONCILIATION_REQUIRED,
+    ];
+
     protected $fillable = [
         'user_id',
         'customer_name',
@@ -155,6 +192,42 @@ class Booking extends Model
     public function proofImageUrl(): ?string
     {
         return $this->proof_image ? asset('storage/'.$this->proof_image) : null;
+    }
+
+    // Payment status helper methods
+    public function paymentIsNotRequired(): bool
+    {
+        return $this->payment_status === self::PAYMENT_STATUS_NOT_REQUIRED;
+    }
+
+    public function paymentIsPaid(): bool
+    {
+        return $this->payment_status === self::PAYMENT_STATUS_PAID;
+    }
+
+    public function paymentIsPending(): bool
+    {
+        return in_array($this->payment_status, [self::PAYMENT_STATUS_PENDING, self::PAYMENT_STATUS_PENDING_REVIEW, self::PAYMENT_STATUS_PROCESSING, self::PAYMENT_STATUS_CREATED], true);
+    }
+
+    public function paymentIsFailed(): bool
+    {
+        return $this->payment_status === self::PAYMENT_STATUS_FAILED;
+    }
+
+    public function paymentIsCancelled(): bool
+    {
+        return $this->payment_status === self::PAYMENT_STATUS_CANCELLED;
+    }
+
+    public function paymentIsRefunded(): bool
+    {
+        return in_array($this->payment_status, [self::PAYMENT_STATUS_REFUNDED, self::PAYMENT_STATUS_PARTIALLY_REFUNDED], true);
+    }
+
+    public function paymentNeedsReconciliation(): bool
+    {
+        return $this->payment_status === self::PAYMENT_STATUS_RECONCILIATION_REQUIRED;
     }
 
     /**

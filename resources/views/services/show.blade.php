@@ -19,11 +19,20 @@
         </div>
         <div class="shrink-0">
             @if($service->requiresManualQuote())
-                <a href="{{ route('services.custom-task') }}" class="inline-flex items-center justify-center rounded-xl bg-saas-orange hover:bg-saas-orange-dark text-white px-6 py-2.5 text-sm font-semibold transition">Request a quote</a>
+                <a href="{{ route('services.custom-task') }}" class="inline-flex items-center justify-center gap-2 rounded-xl bg-saas-orange hover:bg-saas-orange-dark text-saas-navy px-6 py-3 text-sm font-semibold transition">
+                    Request a Quote
+                    <i data-lucide="arrow-right" class="h-4 w-4" aria-hidden="true"></i>
+                </a>
             @elseif($service->hasApprovedCafeCharge())
-                <a href="{{ route('services.apply', $service) }}" class="inline-flex items-center justify-center rounded-xl bg-saas-orange hover:bg-saas-orange-dark text-white px-6 py-2.5 text-sm font-semibold transition">Request service</a>
+                <a href="{{ route('services.apply', $service) }}" class="inline-flex items-center justify-center gap-2 rounded-xl bg-saas-orange hover:bg-saas-orange-dark text-saas-navy px-6 py-3 text-sm font-semibold transition shadow-sm">
+                    Apply Now
+                    <i data-lucide="arrow-right" class="h-4 w-4" aria-hidden="true"></i>
+                </a>
             @else
-                <a href="{{ route('contact') }}" class="inline-flex items-center justify-center rounded-xl bg-saas-navy hover:bg-saas-navy-light text-white px-6 py-2.5 text-sm font-semibold transition">Ask about availability</a>
+                <a href="{{ route('contact') }}" class="inline-flex items-center justify-center gap-2 rounded-xl bg-saas-navy hover:bg-saas-navy-light text-white px-6 py-3 text-sm font-semibold transition">
+                    Ask About Availability
+                    <i data-lucide="arrow-right" class="h-4 w-4" aria-hidden="true"></i>
+                </a>
             @endif
         </div>
     </div>

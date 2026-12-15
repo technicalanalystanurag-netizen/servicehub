@@ -73,6 +73,19 @@ class ServiceApplyFlowTest extends TestCase
     }
 
     #[Test]
+    public function catalogue_card_offers_apply_now_for_a_bookable_service(): void
+    {
+        $service = $this->service(['name' => 'Apply Now Catalogue Service']);
+
+        $response = $this->get('/services?q='.urlencode($service->name));
+
+        $response->assertOk();
+        $response->assertSee('Apply Now');
+        $response->assertSee(route('services.apply', $service), false);
+        $response->assertDontSee('Request Service');
+    }
+
+    #[Test]
     public function apply_page_lists_the_service_specific_document_checklist(): void
     {
         $service = $this->service();

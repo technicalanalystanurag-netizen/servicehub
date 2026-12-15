@@ -37,6 +37,23 @@ return [
         'currency' => 'INR',
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Fee disclosure
+    |--------------------------------------------------------------------------
+    |
+    | The official government fee is collected by the platform together with
+    | the customer's payment and is tracked separately from Digital Cafe
+    | Online revenue. The public pages must all use this one wording: a
+    | customer who reads that the fee is "not included" will pay it twice.
+    |
+    */
+    'disclosure' => [
+        'government_fee_inline' => 'Official government fees are collected with your payment and are not Digital Cafe Online revenue.',
+        'government_fee_full' => 'Official government fees are collected with your payment and are not Digital Cafe Online revenue. They are shown separately from our service charge before you proceed.',
+        'government_fee_refund' => 'The official government fee collected with your payment is tracked separately from the Digital Cafe Online service charge and is not part of the refundable service charge.',
+    ],
+
     'nav' => [
         'customer' => [
             ['label' => 'Home', 'route' => 'home'],

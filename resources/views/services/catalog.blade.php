@@ -78,7 +78,7 @@
             <p class="mt-1 text-xs text-saas-slate">
                 Only services reviewed and approved for publication appear here.
                 Digital Cafe charges are shown separately from government fees; unverified amounts remain pending.
-                Official government fees are paid directly to designated authorities.
+                {{ config('ui.disclosure.government_fee_inline') }}
             </p>
         </div>
     </div>
@@ -96,13 +96,14 @@
             <a href="{{ route('services.catalog') }}"
                @if(! $selectedCategory) aria-current="page" @endif
                class="rounded-full px-4 py-2 text-sm font-medium transition {{ !$selectedCategory ? 'bg-saas-navy text-white' : 'bg-saas-bg text-saas-slate hover:bg-saas-border' }}">
-                All Services
+                All Services <span class="ml-1 text-xs text-white/80">({{ $totalServiceCount }})</span>
             </a>
             @foreach($categories as $cat)
                 <a href="{{ route('services.catalog', ['category' => $cat->slug]) }}"
                    @if($selectedCategory && $selectedCategory->slug === $cat->slug) aria-current="page" @endif
                    class="rounded-full px-4 py-2 text-sm font-medium transition {{ $selectedCategory && $selectedCategory->slug === $cat->slug ? 'bg-saas-navy text-white' : 'bg-saas-bg text-saas-slate hover:bg-saas-border' }}">
                     {{ $cat->emoji ?? '' }} {{ $cat->name }}
+                    <span class="ml-1 text-xs {{ $selectedCategory && $selectedCategory->slug === $cat->slug ? 'text-white/80' : 'text-saas-slate/60' }}">({{ $cat->services_count }})</span>
                 </a>
             @endforeach
         </nav>
@@ -131,84 +132,7 @@
     <div class="grid gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         @if($services->count() > 0)
             @foreach($services as $service)
-                <article class="group flex flex-col border border-saas-border bg-white rounded-2xl overflow-hidden hover:shadow-lg hover:shadow-saas-navy/10 transition duration-300">
-
-                    {{-- Cover image --}}
-                    <div class="relative aspect-[4/3] bg-saas-bg overflow-hidden">
-                        <img src="{{ $service->coverImageUrl() }}" alt="{{ $service->coverImageAlt() }}"
-                             width="900" height="675" loading="lazy" decoding="async"
-                             class="h-full w-full object-cover transition duration-500 group-hover:scale-105">
-                        @if($service->is_featured)
-                            <span class="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-saas-navy shadow-sm">Featured</span>
-                        @endif
-                    </div>
-
-                    {{-- Card body --}}
-                    <div class="flex flex-1 flex-col p-5">
-                        <h3 class="font-display text-sm font-semibold text-saas-navy leading-snug">
-                            {{ $service->hindi_name ?? $service->name }}
-                        </h3>
-                        @if($service->hindi_name)
-                            <p class="mt-0.5 text-xs font-medium text-saas-slate">{{ $service->name }}</p>
-                        @endif
-
-                        {{-- Fee breakdown --}}
-                        <div class="mt-3 rounded-xl bg-saas-bg p-3 space-y-1.5">
-                            <div class="flex items-baseline justify-between gap-2">
-                                <span class="text-xs font-semibold uppercase tracking-wide text-saas-slate">Digital Cafe charge</span>
-                                @if($service->hasApprovedCafeCharge())
-                                    <span class="text-base font-bold text-saas-orange-text">₹{{ number_format((float) $service->cafe_service_charge, 0) }}</span>
-                                @else
-                                    <span class="text-sm font-semibold text-saas-warning">Pending</span>
-                                @endif
-                            </div>
-                            <div class="flex items-baseline justify-between gap-2 text-xs text-saas-slate">
-                                <span>Govt fee</span>
-                                <span class="font-medium text-saas-navy text-right">
-                                    @if($service->hasVerifiedGovernmentFee())
-                                        ₹{{ number_format((float) $service->government_fee, 0) }}
-                                    @else
-                                        {{ $service->government_fee_note ? \Str::limit($service->government_fee_note, 28) : 'Varies / check portal' }}
-                                    @endif
-                                </span>
-                            </div>
-                            @if($service->totalPayable() !== null)
-                                <div class="flex items-baseline justify-between gap-2 border-t border-saas-border pt-1.5 text-xs font-bold text-saas-navy">
-                                    <span>Total</span>
-                                    <span>₹{{ number_format($service->totalPayable(), 0) }}</span>
-                                </div>
-                            @endif
-                        </div>
-
-                        @if($service->short_description)
-                            <p class="mt-3 text-xs text-saas-slate line-clamp-2 leading-relaxed">{{ $service->short_description }}</p>
-                        @endif
-
-                        {{-- Action buttons --}}
-                        <div class="mt-auto pt-4 flex flex-col gap-2">
-                            <a href="{{ route('services.show', $service) }}"
-                               class="w-full rounded-xl border border-saas-border bg-white py-2.5 px-4 text-center text-xs font-semibold text-saas-navy transition hover:bg-saas-bg">
-                               View Details
-                            </a>
-                            @if($service->requiresManualQuote())
-                                <a href="{{ route('services.custom-task') }}"
-                                   class="w-full rounded-xl bg-saas-orange hover:bg-saas-orange-dark text-white text-center py-2.5 px-4 text-xs font-semibold transition block">
-                                   Request a Quote
-                                </a>
-                            @elseif($service->hasApprovedCafeCharge())
-                                <a href="{{ route('services.apply', $service) }}"
-                                   class="w-full rounded-xl bg-saas-orange hover:bg-saas-orange-dark text-white text-center py-2.5 px-4 text-xs font-semibold transition block">
-                                   Request Service →
-                                </a>
-                            @else
-                                <a href="{{ route('contact') }}"
-                                   class="w-full rounded-xl bg-saas-navy hover:bg-saas-navy-light text-white text-center py-2.5 px-4 text-xs font-semibold transition block">
-                                   Ask About Availability
-                                </a>
-                            @endif
-                        </div>
-                    </div>
-                </article>
+                <x-service-card :service="$service" />
             @endforeach
         @else
             <div class="col-span-full rounded-2xl border border-dashed border-saas-border bg-saas-bg py-16 text-center">

@@ -34,8 +34,11 @@ test.describe('Apply Now journey (QA runtime)', () => {
     loginPage,
   }) => {
     // The journey performs roughly a dozen page loads against a cold PHP
-    // development server, so it needs more than the default budget.
-    test.setTimeout(240_000);
+    // development server, and a single page load costs several seconds when
+    // the machine is busy. Measured on this workstation: 120 s while another
+    // build runs in parallel, which is half of the previous budget, so the
+    // budget covers the contended case as well.
+    test.setTimeout(300_000);
 
     const password = requiredQaPassword();
     const applicant = {

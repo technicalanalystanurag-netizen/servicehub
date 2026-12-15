@@ -95,6 +95,9 @@ const environment = {
   QUEUE_CONNECTION: 'database',
   SESSION_DRIVER: 'database',
   CACHE_STORE: 'database',
+  // The runner owns the cache prefix so the disposable runtime never shares
+  // cache keys with the developer's own local application.
+  CACHE_PREFIX: process.env.CACHE_PREFIX ?? 'servicehub-e2e',
   // The disposable runtime is self-contained: it never depends on a running
   // Meilisearch instance, so the desk search always resolves against the
   // temporary SQLite database instead of an external index.

@@ -11,6 +11,7 @@ use App\Models\Quotation;
 use App\Services\AuditLogger;
 use App\Services\CashfreeService;
 use App\Services\ReceiptService;
+use App\Support\QaEnvironment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,6 +28,18 @@ class PaymentController extends Controller
         protected ReceiptService $receiptService,
         protected AuditLogger $audit
     ) {}
+
+    /**
+     * The browser navigates straight from the payment-initiation response to
+     * the gateway/QA checkout. PHP's built-in web server (used by the QA/E2E
+     * runtime) resets reused keep-alive connections after this POST, which
+     * kills that navigation, so the client is told to close the connection
+     * after the response. Behind a real web server this header is harmless.
+     */
+    protected function withConnectionClose(JsonResponse $response): JsonResponse
+    {
+        return $response->header('Connection', 'close');
+    }
 
     /**
      * Initiate payment for a booking
@@ -68,6 +81,13 @@ class PaymentController extends Controller
                 'payment_session_id' => $booking->payment_session_id,
                 'cf_order_id' => $booking->cashfree_order_id,
             ], 400);
+        }
+
+        // QA/E2E: simulate the hosted checkout without contacting Cashfree.
+        // The production bookkeeping path (transaction, ledger, receipt) is
+        // preserved; only the external gateway redirect is replaced.
+        if (app()->environment('qa')) {
+            return $this->initiateQaPayment($booking, $quotation, $amount);
         }
 
         // Create Cashfree order
@@ -124,7 +144,7 @@ class PaymentController extends Controller
                 'payment_session_id' => $cashfreeOrder['payment_session_id'],
             ]);
 
-            return response()->json([
+            return $this->withConnectionClose(response()->json([
                 'success' => true,
                 'payment_link' => $paymentResult['payment_link'] ?? null,
                 'payment_session_id' => $cashfreeOrder['payment_session_id'],
@@ -132,7 +152,7 @@ class PaymentController extends Controller
                 'cf_order_id' => $cashfreeOrder['cf_order_id'],
                 'payment_transaction_id' => $paymentTransaction->id,
                 'message' => 'Payment initiated. Redirecting to payment gateway...',
-            ]);
+            ]));
 
         } catch (\Throwable $e) {
             Log::error('Payment initiation failed', [
@@ -145,6 +165,90 @@ class PaymentController extends Controller
                 'error' => 'Failed to initiate payment. Please try again.',
             ], 500);
         }
+    }
+
+    /**
+     * QA-only payment initiation: creates the same pending transaction and
+     * booking state as Cashfree, but redirects to a local completion route.
+     */
+    protected function initiateQaPayment(Booking $booking, Quotation $quotation, float $amount): JsonResponse
+    {
+        QaEnvironment::assertIsolated();
+
+        [$paymentTransactionId] = DB::transaction(function () use ($booking, $quotation, $amount): array {
+            $gatewayOrderId = 'qa_order_'.Str::lower(Str::random(16));
+
+            $paymentTransaction = PaymentTransaction::create([
+                'booking_id' => $booking->id,
+                'quotation_id' => $quotation->id,
+                'customer_id' => $booking->user_id,
+                'gateway_order_id' => $gatewayOrderId,
+                'amount' => $amount,
+                'currency' => 'INR',
+                'status' => PaymentTransaction::STATUS_PENDING,
+                'idempotency_key' => (new PaymentTransaction)->generateIdempotencyKey(),
+            ]);
+
+            $booking->update([
+                'cashfree_order_id' => $gatewayOrderId,
+                'payment_session_id' => 'qa_session_'.$gatewayOrderId,
+                'payment_status' => 'pending',
+            ]);
+
+            $this->recordBookingStatusHistory(
+                $booking,
+                'payment_pending',
+                'payment_pending',
+                'system',
+                null,
+                'System',
+                'QA simulated payment initiated for quotation '.$quotation->reference_number
+            );
+
+            return [$paymentTransaction->id];
+        });
+
+        return $this->withConnectionClose(response()->json([
+            'success' => true,
+            'payment_link' => route('bookings.payment.qa-complete', ['booking' => $booking]),
+            'payment_session_id' => $booking->payment_session_id,
+            'cashfree_mode' => 'qa',
+            'cf_order_id' => $booking->cashfree_order_id,
+            'payment_transaction_id' => $paymentTransactionId,
+            'message' => 'QA payment initiated. Redirecting to simulated checkout...',
+        ]));
+    }
+
+    /**
+     * QA-only checkout completion. Reuses the production markBookingPaid path
+     * so ledger entries and receipts are still created.
+     */
+    public function qaComplete(Request $request, Booking $booking): RedirectResponse
+    {
+        QaEnvironment::assertIsolated();
+
+        abort_unless($this->authorizePaymentAccess($booking), 403);
+
+        if ($booking->payment_status === Booking::PAYMENT_STATUS_PAID) {
+            return redirect()->route('orders.track', ['code' => $booking->tracking_code])
+                ->with('info', 'Payment was already completed.');
+        }
+
+        $pending = PaymentTransaction::where('booking_id', $booking->id)
+            ->where('status', PaymentTransaction::STATUS_PENDING)
+            ->orderByDesc('id')
+            ->first();
+
+        if (! $pending) {
+            return redirect()->route('orders.track', ['code' => $booking->tracking_code])
+                ->with('error', 'No pending QA payment found for this booking.');
+        }
+
+        $this->markBookingPaid($booking, 'qa_payment_'.$pending->id);
+
+        return redirect()->route('orders.track', ['code' => $booking->tracking_code])
+            ->with('success', 'Payment successful! Your receipt has been generated.')
+            ->with('whatsapp_url', $this->generateWhatsAppUrl($booking->fresh()));
     }
 
     /**

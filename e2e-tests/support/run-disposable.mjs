@@ -174,10 +174,20 @@ const environment = {
   QA_DEMO_PASSWORD: process.env.QA_DEMO_PASSWORD || readEnvValue(envPath, 'QA_DEMO_PASSWORD'),
   DB_CONNECTION: 'sqlite',
   DB_DATABASE: database,
+  // The disposable runtime owns its cache. Without an explicit store and
+  // prefix the server would fall back to the developer's own `.env` cache
+  // configuration, so a rate-limit counter or a cached response could leak
+  // between the local app and the E2E run. The prefix is unique per run.
+  CACHE_STORE: 'database',
+  CACHE_PREFIX: `servicehub-e2e-${uuid}`,
   QA_STORAGE_ROOT: storageRoot,
   E2E_HEARTBEAT_FILE: heartbeatFile,
   E2E_CLEANUP_DATABASE: '1',
   E2E_CLEANUP_STORAGE: '1',
+  // The Playwright teardown is the safety net for a runner that dies before
+  // its own cleanup runs. It only ever touches these exact namespaces.
+  E2E_DATABASE_FOR_CLEANUP: database,
+  E2E_STORAGE_FOR_CLEANUP: storageRoot,
   PLAYWRIGHT_HTML_OUTPUT_DIR: process.env.PLAYWRIGHT_HTML_OUTPUT_DIR ?? runReportDir,
 };
 

@@ -69,8 +69,11 @@ test.describe('Digital Cafe full lifecycle (QA runtime)', () => {
     settlementPage,
   }) => {
     // The suite performs roughly 45 HTTP round-trips against a cold PHP
-    // development server, so it needs more than the default budget.
-    test.setTimeout(240_000);
+    // development server, and a single page load costs several seconds when
+    // the machine is busy. Measured on this workstation: 174 s when idle and
+    // 240 s while another build runs in parallel, which expired the old
+    // budget just after the final request had already succeeded.
+    test.setTimeout(420_000);
 
     const password = qaPassword || requiredQaPassword();
     const admin = { email: 'qa.admin@example.test', password };

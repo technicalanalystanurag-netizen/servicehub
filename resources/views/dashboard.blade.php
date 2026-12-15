@@ -1,12 +1,19 @@
 @extends('layouts.app')
 
 @section('content')
-@if(auth()->user()->isAdmin())
+@php
+    // Resolve guards explicitly: the default guard changes while a provider is
+    // authenticated, so auth()->user() must not be assumed to be a web user.
+    $webUser = auth()->guard('web')->user();
+    $isAdmin = $webUser !== null && $webUser->isAdmin();
+@endphp
+
+@if($isAdmin)
     <section class="mb-8">
         <p class="text-sm font-semibold uppercase tracking-[0.24em] text-saas-navy-muted">Executive dashboard</p>
         <div class="mt-3 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div class="flex flex-col gap-5 sm:flex-row sm:items-start">
-                <x-avatar :user="auth()->user()" size="h-16 w-16" />
+                <x-avatar :user="$webUser" size="h-16 w-16" />
                 <div>
                     <h1 class="max-w-3xl text-4xl font-semibold tracking-tight text-saas-navy sm:text-5xl">Operational overview for Digital Cafe Online.</h1>
                     <p class="mt-4 max-w-2xl leading-7 text-saas-slate">Monitor catalog depth, booking demand, pending work, and completed service activity.</p>
@@ -58,8 +65,8 @@
                     @foreach($recentBookings as $booking)
                         <div class="grid gap-3 py-4 sm:grid-cols-[1fr_auto] sm:items-center">
                             <div>
-                                <p class="font-semibold text-saas-navy">{{ $booking->service->name }}</p>
-                                <p class="mt-1 text-xs text-saas-slate">{{ $booking->user->name }} at {{ $booking->booking_date->format('M d, Y') }} {{ substr($booking->booking_time, 0, 5) }}</p>
+                                <p class="font-semibold text-saas-navy">{{ $booking->service?->name ?? 'Service removed' }}</p>
+                                <p class="mt-1 text-xs text-saas-slate">{{ $booking->user?->name ?? 'Unknown customer' }} at {{ $booking->booking_date?->format('M d, Y') }} {{ substr((string) $booking->booking_time, 0, 5) }}</p>
                             </div>
                             <x-status-badge :status="$booking->status" />
                         </div>
@@ -133,27 +140,6 @@
         </div>
     </section>
 
-    <section class="mt-10 grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
-        <div class="rounded-xl border border-saas-border bg-saas-surface p-6 shadow-sm">
-            <h2 class="text-lg font-bold text-saas-navy">Top Providers</h2>
-            <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                @forelse($topProviders as $provider)
-                    <article class="rounded-lg border border-saas-border bg-white shadow-sm">
-                        <img src="{{ $provider->profileImageUrl() }}" alt="{{ $provider->name }}" class="h-48 w-full object-cover">
-                        <div class="p-5">
-                            <h2 class="text-lg font-semibold tracking-tight text-saas-navy">{{ $service->name }}</h3>
-                                <p class="mt-2 line-clamp-2 text-sm leading-7 text-saas-slate">{{ $service->description }}</p>
-                                <p class="mt-4 text-sm font-semibold text-saas-navy">{{ $service->hasApprovedCafeCharge() ? '₹'.number_format((float) $service->cafe_service_charge, 2) : 'Cafe charge pending admin approval' }} · {{ $service->duration }} min</p>
-                            </div>
-                        </article>
-                    @empty
-                        <div class="rounded-xl border border-dashed border-saas-border bg-saas-bg p-10 text-center text-saas-slate">No service cards available.</div>
-                    @endforelse
-                </div>
-            </div>
-        </section>
-</section>
-</section>
 @else
     <section class="overflow-hidden rounded-lg border border-saas-border bg-saas-surface shadow-sm">
         <div class="grid gap-0 lg:grid-cols-[1fr_0.9fr]">
@@ -169,11 +155,12 @@
                     <img src="https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=1200&q=85" alt="Digital cafe workspace" loading="eager" class="h-full w-full object-cover">
                 </div>
             </div>
-        </section>
+        </div>
+    </section>
 
         <section class="mt-10 grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
             @foreach([
-                ['title' => 'Services Available', 'value' => $availableServices.'+'],
+                ['label' => 'Services Available', 'value' => $availableServices.'+'],
                 ['label' => 'Categories Available', 'value' => $categoriesAvailable],
                 ['label' => 'Registered Providers', 'value' => $registeredProviders.'+'],
                 ['label' => 'Satisfaction Rate', 'value' => $customerSatisfactionRate],
@@ -202,6 +189,40 @@
             </div>
         </section>
 
+        @if($recommendedServices->isNotEmpty())
+            <section class="mt-10">
+                <div class="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                        <p class="text-sm font-semibold uppercase tracking-[0.24em] text-saas-slate">Recommended for you</p>
+                        <h2 class="mt-2 text-2xl font-bold text-saas-navy">Popular services to get started</h2>
+                    </div>
+                    <a href="{{ route('services.catalog') }}" class="text-sm font-semibold text-saas-navy underline-offset-4 hover:underline">View all services</a>
+                </div>
+                <div class="mt-5 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+                    @foreach($recommendedServices as $service)
+                        <article class="group overflow-hidden rounded-xl border border-saas-border bg-saas-surface shadow-sm transition hover:border-saas-navy">
+                            <a href="{{ route('services.show', $service) }}" class="block">
+                                <img src="{{ $service->coverImageUrl() }}" alt="{{ $service->coverImageAlt() }}" loading="lazy" class="h-48 w-full object-cover transition duration-300 group-hover:scale-[1.02]">
+                            </a>
+                            <div class="p-5">
+                                <p class="text-xs font-semibold uppercase tracking-[0.16em] text-saas-navy-muted">{{ $service->category?->name ?? 'Service' }}</p>
+                                <h3 class="mt-2 text-lg font-bold text-saas-navy">
+                                    <a href="{{ route('services.show', $service) }}" class="hover:underline">{{ $service->name }}</a>
+                                </h3>
+                                <p class="mt-2 line-clamp-2 text-sm leading-7 text-saas-slate">{{ $service->short_description }}</p>
+                                <div class="mt-4 flex items-center justify-between gap-3">
+                                    <p class="text-sm font-semibold text-saas-navy">
+                                        {{ $service->hasApprovedCafeCharge() ? '₹'.number_format((float) $service->cafe_service_charge, 2) : 'Quote required' }}
+                                    </p>
+                                    <a href="{{ route('services.show', $service) }}" class="rounded-lg border border-saas-border px-3 py-2 text-xs font-semibold text-saas-navy transition hover:border-saas-navy">View service</a>
+                                </div>
+                            </div>
+                        </article>
+                    @endforeach
+                </div>
+            </section>
+        @endif
+
         <section class="mt-10 grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
             <div class="border border-saas-border bg-saas-surface p-6 shadow-sm">
                 <h2 class="text-lg font-bold text-saas-navy">Upcoming bookings</h2>
@@ -210,15 +231,17 @@
                         <div class="py-4">
                             <div class="flex flex-col gap-2">
                                 <div class="flex flex-col gap-2">
-                                    <p class="text-sm font-medium text-saas-navy">{{ $booking->service->name }}</p>
-                                    <p class="mt-1 text-xs text-saas-navy-muted">{{ $booking->booking_date->format('M d, Y') }} at {{ substr($booking->booking_time, 0, 5) }}</p>
+                                    <p class="text-sm font-medium text-saas-navy">{{ $booking->service?->name ?? 'Service removed' }}</p>
+                                    <p class="mt-1 text-xs text-saas-navy-muted">{{ $booking->booking_date?->format('M d, Y') }} at {{ substr((string) $booking->booking_time, 0, 5) }}</p>
                                 </div>
                                 <x-status-badge :status="$booking->status" />
                             </div>
                         </div>
                     @empty
-                        <div class="rounded-xl border border-dashed border-saas-border bg-saas-bg p-10 text-center text-saas-slate">No upcoming bookings</p>
-                        <p class="mt-2 text-sm text-saas-slate">Browse services to schedule your next appointment.</p>
+                        <div class="rounded-xl border border-dashed border-saas-border bg-saas-bg p-10 text-center text-saas-slate">
+                            <p>No upcoming bookings</p>
+                            <p class="mt-2 text-sm">Browse services to schedule your next appointment.</p>
+                        </div>
                     @endforelse
                 </div>
             </div>
@@ -227,19 +250,18 @@
                 <h2 class="text-2xl font-bold text-saas-navy">Recent activity</h2>
                 <div class="mt-6 divide-y divide-saas-border">
                     @forelse($recentBookings as $booking)
-                        <li class="flex flex-col gap-2 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
+                        <div class="flex flex-col gap-2 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
                             <div class="min-w-0">
-                                <p class="text-sm font-medium text-saas-navy">{{ $booking->service->name }}</p>
-                                <p class="mt-1 text-xs text-saas-navy-muted">{{ $booking->created_at->format('d M Y, H:i') }}</p>
+                                <p class="text-sm font-medium text-saas-navy">{{ $booking->service?->name ?? 'Service removed' }}</p>
+                                <p class="mt-1 text-xs text-saas-navy-muted">{{ $booking->created_at?->format('d M Y, H:i') }}</p>
                             </div>
                             <x-status-badge :status="$booking->status" />
-                        </li>
+                        </div>
                     @empty
                         <div class="rounded-xl border border-dashed border-saas-border bg-saas-bg p-10 text-center text-saas-slate">No activity yet.</div>
                     @endforelse
                 </div>
             </div>
         </section>
-    </section>
-</div>
+@endif
 @endsection

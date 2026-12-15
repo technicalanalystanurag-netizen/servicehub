@@ -20,8 +20,8 @@
                 </tr>
             </thead>
             <tbody class="divide-y divide-gray-200">
-                @foreach($unassigned as $booking)
-                    <tr>
+                @forelse($unassigned as $booking)
+                    <tr data-tracking-code="{{ $booking->tracking_code }}">
                         <td class="px-6 py-4 font-mono text-sm">{{ $booking->tracking_code }}</td>
                         <td class="px-6 py-4">{{ $booking->customer_name }}</td>
                         <td class="px-6 py-4">{{ $booking->whatsapp_number }}</td>
@@ -43,7 +43,7 @@
                             No unassigned tasks available.
                         </td>
                     </tr>
-                @endforeach
+                @endforelse
             </tbody>
         </table>
     </div>

@@ -5,10 +5,13 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\URL;
 
 class BookingDocument extends Model
 {
     use HasFactory;
+
+    private const SIGNED_URL_TTL_MINUTES = 15;
 
     protected $fillable = [
         'booking_id',
@@ -40,11 +43,8 @@ class BookingDocument extends Model
             return null;
         }
 
-        // Check if it's an encrypted path (stored in documents_encrypted disk)
-        if (str_starts_with($this->file_path, 'booking_documents') ||
-            str_contains($this->file_path, '.enc')) {
-            // Generate signed URL for encrypted documents
-            return route('documents.download', ['encrypted_path' => $this->file_path], false);
+        if ($this->usesEncryptedStorage()) {
+            return $this->signedUrl('documents.download');
         }
 
         // Legacy public storage documents
@@ -60,12 +60,38 @@ class BookingDocument extends Model
             return null;
         }
 
-        if (str_starts_with($this->file_path, 'booking_documents') ||
-            str_contains($this->file_path, '.enc')) {
-            return route('documents.stream', ['encrypted_path' => $this->file_path], false);
+        if ($this->usesEncryptedStorage()) {
+            return $this->signedUrl('documents.stream', $ttlMinutes);
         }
 
         return asset('storage/'.$this->file_path);
+    }
+
+    /**
+     * Determine whether the document must be served through the signed,
+     * authorized document route.
+     *
+     * Receipts are always served through that route so a stored receipt can
+     * never fall back to a publicly reachable asset URL.
+     */
+    private function usesEncryptedStorage(): bool
+    {
+        if ($this->document_type === 'receipt') {
+            return true;
+        }
+
+        return str_starts_with($this->file_path, 'booking_documents') ||
+            str_starts_with($this->file_path, 'receipts/') ||
+            str_contains($this->file_path, '.enc');
+    }
+
+    private function signedUrl(string $route, int $ttlMinutes = self::SIGNED_URL_TTL_MINUTES): string
+    {
+        return URL::temporarySignedRoute(
+            $route,
+            now()->addMinutes($ttlMinutes),
+            ['encrypted_path' => $this->file_path]
+        );
     }
 
     public function scopeByType($query, $type)

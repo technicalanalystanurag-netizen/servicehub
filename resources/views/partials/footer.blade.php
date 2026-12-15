@@ -3,6 +3,7 @@
         ->orderBy('sort_order')
         ->take(8)
         ->get(['name', 'slug', 'emoji']);
+    $footerWhatsAppNumber = preg_replace('/\D+/', '', (string) config('services.whatsapp.admin_number'));
 @endphp
 
 <footer class="bg-saas-navy text-white">
@@ -24,8 +25,8 @@
                 <p class="mt-3 text-sm font-semibold text-saas-orange-light">{{ config('ui.brand.tagline') }}</p>
 
                 {{-- WhatsApp CTA --}}
-                @if(config('ui.business.whatsapp'))
-                    <a href="https://wa.me/{{ config('ui.business.whatsapp') }}"
+                @if(! app()->environment('qa') && $footerWhatsAppNumber !== '')
+                    <a href="https://wa.me/{{ $footerWhatsAppNumber }}"
                        target="_blank" rel="noopener"
                        class="mt-5 inline-flex items-center gap-2 rounded-xl bg-green-700 hover:bg-green-800 px-4 py-2.5 text-sm font-semibold text-white transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
                         💬 WhatsApp pe baat karein
@@ -76,7 +77,7 @@
                     <li><a href="{{ route('data.deletion') }}" class="hover:text-saas-orange-light transition-colors">Data Deletion Policy</a></li>
                 </ul>
 
-                @if(config('ui.business.address') || config('ui.business.phone'))
+                @if(! app()->environment('qa') && (config('ui.business.address') || config('ui.business.phone')))
                     <div class="mt-6 space-y-2 text-xs text-white/70">
                         @if(config('ui.business.address'))
                             <p>📍 {{ config('ui.business.address') }}</p>

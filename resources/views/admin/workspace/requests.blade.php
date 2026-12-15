@@ -193,6 +193,29 @@
                                         @endif
                                     </div>
 
+                                    <div class="mt-3 space-y-1.5 border-t border-ink/10 pt-2 text-xs text-ink-light">
+                                        <p class="font-semibold text-ink">Submitted details</p>
+                                        <p>
+                                            <span class="text-ink-muted">Describe Specific Work:</span>
+                                            {{ $booking->work_description ? \Illuminate\Support\Str::limit($booking->work_description, 140) : 'Not provided' }}
+                                        </p>
+                                        @if($booking->other_work)
+                                            <p><span class="text-ink-muted">Other Work:</span> {{ $booking->other_work }}</p>
+                                        @endif
+                                        <p>
+                                            <span class="text-ink-muted">Documents:</span>
+                                            {{ $booking->documents->isNotEmpty() ? $booking->documents->pluck('document_label')->join(', ') : 'None uploaded' }}
+                                        </p>
+                                        <p>
+                                            <span class="text-ink-muted">Payment screenshot:</span>
+                                            {{ $booking->payment_screenshot_path ? 'Uploaded' : 'Not uploaded' }}
+                                        </p>
+                                        <p>
+                                            <span class="text-ink-muted">Submitted to desk:</span>
+                                            {{ $booking->customer_submitted_at ? $booking->customer_submitted_at->format('d M Y, H:i') : 'Waiting for customer' }}
+                                        </p>
+                                    </div>
+
                                     <details class="mt-3 border-t border-ink/10 pt-2">
                                         <summary class="cursor-pointer text-xs font-semibold text-ink-muted underline-offset-4 hover:text-saas-navy hover:underline">Assign, reject, or request documents</summary>
                                         <div class="mt-3 space-y-4">

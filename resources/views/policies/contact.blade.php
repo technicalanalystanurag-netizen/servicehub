@@ -1,5 +1,9 @@
 @extends('layouts.app')
 
+@php
+    $contactWhatsAppNumber = preg_replace('/\D+/', '', (string) config('services.whatsapp.admin_number'));
+@endphp
+
 @section('content')
 @if(app()->environment('qa'))
 <section class="mx-auto max-w-3xl rounded-2xl border border-saas-border bg-saas-surface p-8 shadow-sm" role="status">
@@ -24,12 +28,14 @@
             <h2 class="font-display text-xl font-bold text-saas-navy mb-4">Instant Helpline & WhatsApp</h2>
             <p class="text-saas-slate leading-relaxed mb-4">Fastest way to reach us — typically replies within minutes.</p>
             <div class="space-y-3">
-                <a href="https://wa.me/{{ config('ui.business.whatsapp') }}?text=Namaste%20Digital%20Cafe%20Online%2C%20I%20need%20help%20with" 
-                   target="_blank" rel="noopener"
-                   class="flex items-center gap-3 bg-saas-success hover:bg-emerald-600 text-white px-4 py-3 rounded-xl transition wobbly-btn">
-                    <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.466-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.139-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.148-.669-1.612-.916-2.207-.247-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.095 3.2 5.076 4.487.709.306 1.262.489 1.694.626.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.21-.57-.347z"/></svg>
-                    <span class="font-hand font-bold text-lg">Chat on WhatsApp</span>
-                </a>
+                @if($contactWhatsAppNumber !== '')
+                    <a href="https://wa.me/{{ $contactWhatsAppNumber }}?text=Namaste%20Digital%20Cafe%20Online%2C%20I%20need%20help%20with"
+                       target="_blank" rel="noopener"
+                       class="flex items-center gap-3 bg-saas-success hover:bg-emerald-600 text-white px-4 py-3 rounded-xl transition wobbly-btn">
+                        <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.466-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.139-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.148-.669-1.612-.916-2.207-.247-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.095 3.2 5.076 4.487.709.306 1.262.489 1.694.626.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.21-.57-.347z"/></svg>
+                        <span class="font-hand font-bold text-lg">Chat on WhatsApp</span>
+                    </a>
+                @endif
                 <a href="tel:{{ config('ui.business.phone') }}" 
                    class="flex items-center gap-3 bg-terracotta hover:bg-terracotta-dark text-white px-4 py-3 rounded-xl transition wobbly-btn">
                     <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10 21 3 14 3 4S14 3 14 4c0 .55.45 1 1 1h3.5c1.25 0 2.45.2 3.57.57.35.11.75.03 1.02-.24l2.2-2.2c2.83-1.44 5.15-3.76 6.59-6.59-1.31-1.31-3.43-2.13-5.73-2.13-4.02 0-7.39 3.02-7.39 7.39 0 2.3 1.05 4.43 2.73 5.73z"/></svg>

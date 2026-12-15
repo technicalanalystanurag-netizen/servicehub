@@ -9,6 +9,9 @@
         'booking_date' => 'booking-date',
         'booking_time' => 'booking-time',
         'customer_notes' => 'customer-notes',
+        'work_description' => 'work-description',
+        'other_work' => 'other-work',
+        'notification_opt_in' => 'notification-opt-in',
     ];
 
     $focusTargetFor = static function (string $key) use ($fieldTargets): string {
@@ -17,7 +20,11 @@
         }
 
         if (str_starts_with($key, 'documents.')) {
-            return 'document-' . str_replace('.', '-', substr($key, strlen('documents.')));
+            return 'document-checklist-' . str_replace('.', '-', substr($key, strlen('documents.')));
+        }
+
+        if (str_starts_with($key, 'additional_documents.')) {
+            return 'additional-documents';
         }
 
         return 'application-form';
@@ -33,17 +40,25 @@
 <section class="mb-6">
     <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div class="max-w-3xl">
-            <h1 class="font-display text-3xl font-bold tracking-tight text-saas-navy sm:text-4xl">
-                Request @if($service->hindi_name)<span lang="hi">{{ $service->hindi_name }}</span>@else{{ $service->name }}@endif
+            <p class="text-xs font-semibold uppercase tracking-[0.24em] text-saas-slate">Apply Now</p>
+            <h1 class="mt-2 font-display text-3xl font-bold tracking-tight text-saas-navy sm:text-4xl">
+                @if($service->hindi_name)<span lang="hi">{{ $service->hindi_name }}</span>@else{{ $service->name }}@endif
             </h1>
             @if($service->hindi_name)
                 <p class="mt-1 text-sm font-medium text-saas-slate" lang="en">{{ $service->name }}</p>
             @endif
             <p class="mt-3 max-w-2xl leading-7 text-saas-slate">Send a request to Digital Cafe for operator review. This does not file an application with a government portal.</p>
         </div>
-        <a href="{{ route('services.catalog') }}" class="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-xl border border-saas-border bg-white px-5 py-2.5 text-sm font-semibold text-saas-navy transition hover:bg-saas-bg">
-            <i data-lucide="arrow-left" class="h-4 w-4" aria-hidden="true"></i> Browse All Services
-        </a>
+        <div class="flex shrink-0 flex-col items-start gap-3 sm:items-end">
+            <span class="inline-flex min-h-10 items-center gap-2 rounded-xl bg-saas-navy px-4 py-2 text-sm font-bold tabular-nums text-white">
+                <span class="font-medium text-white/80">Desk fee</span>
+                <span class="sr-only">Digital Cafe service charge</span>
+                ₹{{ number_format((float) $service->cafe_service_charge, 0) }}
+            </span>
+            <a href="{{ route('services.catalog') }}" class="inline-flex items-center justify-center gap-2 rounded-xl border border-saas-border bg-white px-5 py-2.5 text-sm font-semibold text-saas-navy transition hover:bg-saas-bg">
+                <i data-lucide="arrow-left" class="h-4 w-4" aria-hidden="true"></i> Browse All Services
+            </a>
+        </div>
     </div>
 </section>
 
@@ -75,7 +90,7 @@
 
     <div class="mb-6 rounded-xl border border-saas-warning/30 bg-saas-warning/10 p-4 text-sm leading-6 text-saas-navy-muted" role="note">
         <div class="flex items-start gap-3">
-            <i data-lucide="info" class="mt-0.5 h-4 w-4 shrink-0 text-saas-warning" aria-hidden="true"></i>
+            <i data-lucide="info" class="mt-0.5 h-5 w-5 shrink-0 text-saas-warning" aria-hidden="true"></i>
             <div>
                 <strong class="text-saas-navy">Not an official application</strong><br>
                 <span class="text-saas-navy-muted">The operator will confirm applicant-specific documents and any official-portal steps; you review and authorize information before it is submitted.</span>
@@ -90,21 +105,116 @@
     {{-- Main layout: form + sidebar --}}
     <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
         <div class="space-y-8">
-            {{-- Section 1: Applicant Details --}}
+            {{-- Section 1: Describe the work --}}
+            <div class="rounded-2xl border border-saas-border bg-saas-surface p-6 shadow-sm md:p-8">
+                <div class="mb-6 flex items-center gap-3">
+                    <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-saas-navy/10 text-saas-navy">
+                        <i data-lucide="notebook-pen" class="h-5 w-5" aria-hidden="true"></i>
+                    </div>
+                    <div>
+                        <h2 class="font-display text-lg font-bold text-saas-navy">Describe Specific Work</h2>
+                        <p class="text-xs text-saas-slate">Tell the desk exactly what you need done</p>
+                    </div>
+                </div>
+
+                <div>
+                    <label for="work-description" class="form-label">Describe Specific Work</label>
+                    <textarea id="work-description" name="work_description" rows="4"
+                        placeholder="Example: I need a caste certificate for my father, name as per Aadhaar, for a scholarship form."
+                        @class(['form-input', 'form-input-error' => $errors->has('work_description')])
+                        aria-invalid="{{ $errors->has('work_description') ? 'true' : 'false' }}"
+                        aria-describedby="{{ $errorIdFor('work_description') }} work-description-hint">{{ old('work_description') }}</textarea>
+                    @error('work_description')
+                        <p id="{{ $errorIdFor('work_description') }}" class="form-error">{{ $message }}</p>
+                    @enderror
+                    <p id="work-description-hint" class="form-hint">Name, father's name, date of birth, category, and any number the application needs.</p>
+                </div>
+
+                <div class="mt-5">
+                    <label for="other-work" class="form-label">Other Work</label>
+                    <input id="other-work" type="text" name="other_work" value="{{ old('other_work') }}" maxlength="500"
+                        placeholder="Anything else we should know (optional)"
+                        @class(['form-input', 'form-input-error' => $errors->has('other_work')])
+                        aria-invalid="{{ $errors->has('other_work') ? 'true' : 'false' }}"
+                        @if($errors->has('other_work')) aria-describedby="{{ $errorIdFor('other_work') }}" @endif>
+                    @error('other_work')
+                        <p id="{{ $errorIdFor('other_work') }}" class="form-error">{{ $message }}</p>
+                    @enderror
+                </div>
+            </div>
+
+            {{-- Section 2: Required documents --}}
+            <div class="rounded-2xl border border-saas-border bg-saas-surface p-6 shadow-sm md:p-8">
+                <div class="mb-6 flex items-center gap-3">
+                    <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-saas-navy/10 text-saas-navy">
+                        <i data-lucide="paperclip" class="h-5 w-5" aria-hidden="true"></i>
+                    </div>
+                    <div>
+                        <h2 class="font-display text-lg font-bold text-saas-navy">Required Documents</h2>
+                        <p class="text-xs text-saas-slate">Upload each document listed below. Photos or PDFs, max 25 MB each.</p>
+                    </div>
+                </div>
+
+                <fieldset>
+                    <legend class="sr-only">Documents required for {{ $service->name }}</legend>
+                    <div class="divide-y divide-saas-border">
+                        @foreach($checklist as $item)
+                            @php $docField = 'documents.' . $item['key']; @endphp
+                            <div class="py-4 first:pt-0 last:pb-0 focus-within:bg-saas-bg/60">
+                                <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                    <label for="document-checklist-{{ $item['key'] }}" class="text-sm font-medium text-saas-navy">{{ $item['label'] }}</label>
+                                    <span class="text-xs text-saas-slate">Upload Photo/PDF</span>
+                                </div>
+                                <input id="document-checklist-{{ $item['key'] }}" type="file" name="documents[{{ $item['key'] }}]" accept="image/*,.pdf"
+                                    @class(['block w-full cursor-pointer text-sm text-saas-slate file:mr-4 file:rounded-full file:border-0 file:bg-saas-bg file:px-4 file:py-2 file:text-sm file:font-semibold file:text-saas-navy hover:file:bg-saas-border rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-saas-orange', 'form-input-error' => $errors->has($docField)])
+                                    aria-invalid="{{ $errors->has($docField) ? 'true' : 'false' }}"
+                                    @if($errors->has($docField)) aria-describedby="{{ $errorIdFor($docField) }}" @endif>
+                                @error($docField)
+                                    <p id="{{ $errorIdFor($docField) }}" class="form-error">{{ $message }}</p>
+                                @enderror
+                            </div>
+                        @endforeach
+                    </div>
+                </fieldset>
+
+                <div class="mt-6">
+                    <p class="form-label" id="additional-documents-label">Click or Drag & Drop Documents Here</p>
+                    <label for="additional-documents" class="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-saas-border bg-saas-bg px-4 py-8 text-center transition hover:border-saas-orange hover:bg-saas-orange/5">
+                        <i data-lucide="upload-cloud" class="h-8 w-8 text-saas-slate" aria-hidden="true"></i>
+                        <span class="mt-3 text-sm font-semibold text-saas-navy">Drop JPG, PNG or PDF files here</span>
+                        <span class="mt-1 text-xs text-saas-slate">or click to browse — max 25 MB each</span>
+                        <input id="additional-documents" type="file" name="additional_documents[]" accept="image/*,.pdf" multiple
+                            class="sr-only"
+                            @class(['form-input-error' => $errors->has('additional_documents.0')])
+                            aria-describedby="additional-documents-hint">
+                    </label>
+                    <p id="additional-documents-hint" class="mt-2 text-xs text-saas-slate" data-dropzone-files>No additional files selected.</p>
+                    @error('additional_documents.0')
+                        <p class="form-error">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <p class="mt-4 text-xs text-saas-slate">
+                    <i data-lucide="info" class="mr-1.5 inline h-3 w-3" aria-hidden="true"></i>
+                    Take clear photos in good lighting. Make sure all text is readable.
+                </p>
+            </div>
+
+            {{-- Section 3: Applicant details --}}
             <div class="rounded-2xl border border-saas-border bg-saas-surface p-6 shadow-sm md:p-8">
                 <div class="mb-6 flex items-center gap-3">
                     <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-saas-navy/10 text-saas-navy">
                         <i data-lucide="user" class="h-5 w-5" aria-hidden="true"></i>
                     </div>
                     <div>
-                        <h2 class="font-display text-lg font-bold text-saas-navy">Applicant Details</h2>
-                        <p class="text-xs text-saas-slate">Enter your personal information</p>
+                        <h2 class="font-display text-lg font-bold text-saas-navy">Your Details</h2>
+                        <p class="text-xs text-saas-slate">We use these to reach you about your request</p>
                     </div>
                 </div>
 
                 <div class="grid gap-4 md:grid-cols-2">
                     <div>
-                        <label for="customer-name" class="form-label">Full Name <span class="required-mark" aria-hidden="true">*</span></label>
+                        <label for="customer-name" class="form-label">Full Legal Name <span class="required-mark" aria-hidden="true">*</span></label>
                         <input id="customer-name" type="text" name="customer_name" value="{{ old('customer_name') }}" autocomplete="name" required aria-required="true"
                             @class(['form-input', 'form-input-error' => $errors->has('customer_name')])
                             aria-invalid="{{ $errors->has('customer_name') ? 'true' : 'false' }}"
@@ -125,15 +235,30 @@
                     </div>
                     <div class="md:col-span-2">
                         <label for="customer-email" class="form-label">Email Address</label>
-                        <input id="customer-email" type="email" name="customer_email" value="{{ old('customer_email') }}" autocomplete="email" placeholder="name@example.com"
+                        <input id="customer-email" type="email" name="customer_email" value="{{ old('customer_email', auth()->user()?->email) }}" autocomplete="email" placeholder="name@example.com"
                             @class(['form-input', 'form-input-error' => $errors->has('customer_email')])
                             aria-invalid="{{ $errors->has('customer_email') ? 'true' : 'false' }}"
                             aria-describedby="{{ $errors->has('customer_email') ? $errorIdFor('customer_email') . ' customer-email-hint' : 'customer-email-hint' }}">
                         @error('customer_email')
                             <p id="{{ $errorIdFor('customer_email') }}" class="form-error">{{ $message }}</p>
                         @enderror
-                        <p id="customer-email-hint" class="form-hint">Optional: for email confirmation &amp; receipt</p>
+                        <p id="customer-email-hint" class="form-hint">Pre-filled from your account — change it if you want the updates somewhere else.</p>
                     </div>
+                </div>
+
+                <div class="mt-5 rounded-xl border border-saas-border bg-saas-bg p-4">
+                    <label for="notification-opt-in" class="flex items-start gap-3 text-sm text-saas-navy">
+                        <input id="notification-opt-in" type="checkbox" name="notification_opt_in" value="1"
+                            @checked(old('notification_opt_in', true))
+                            class="mt-0.5 h-4 w-4 rounded border-saas-border text-saas-orange focus:ring-saas-orange">
+                        <span>
+                            <span class="font-semibold">Notify me on WhatsApp</span>
+                            <span class="mt-1 block text-xs text-saas-slate">Send status updates on WhatsApp while your request is processed.</span>
+                        </span>
+                    </label>
+                    @error('notification_opt_in')
+                        <p id="{{ $errorIdFor('notification_opt_in') }}" class="form-error">{{ $message }}</p>
+                    @enderror
                 </div>
 
                 <div class="mt-5 grid gap-4 md:grid-cols-2">
@@ -172,63 +297,11 @@
                 </div>
             </div>
 
-            {{-- Section 2: Document Uploads --}}
-            <div class="rounded-2xl border border-saas-border bg-saas-surface p-6 shadow-sm md:p-8">
-                <div class="mb-6 flex items-center gap-3">
-                    <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-saas-navy/10 text-saas-navy">
-                        <i data-lucide="paperclip" class="h-5 w-5" aria-hidden="true"></i>
-                    </div>
-                    <div>
-                        <h2 class="font-display text-lg font-bold text-saas-navy">Supporting Documents</h2>
-                        <p class="text-xs text-saas-slate">Only upload documents requested for your service after reviewing the privacy notice.</p>
-                    </div>
-                </div>
-
-                <p class="mb-4 text-sm text-saas-slate">Photos or PDFs, max 25 MB each.</p>
-
-                @php
-                $docTypes = [
-                    'aadhaar'    => 'Aadhaar Card / ID Proof',
-                    'photo'      => 'Passport Size Photo',
-                    'signature'  => 'Candidate Signature',
-                    'marksheet'  => 'Marksheet / Certificate',
-                    'other'      => 'Other Document / PDF',
-                ];
-                @endphp
-
-                <fieldset>
-                    <legend class="sr-only">Supporting documents</legend>
-                    <div class="divide-y divide-saas-border">
-                        @foreach($docTypes as $key => $label)
-                            @php $docField = 'documents.' . $key; @endphp
-                            <div class="py-4 first:pt-0 last:pb-0 focus-within:bg-saas-bg/60">
-                                <div class="mb-2 flex items-center justify-between gap-2">
-                                    <label for="document-{{ $key }}" class="text-sm font-medium text-saas-navy">{{ $label }}</label>
-                                    <span class="text-xs text-saas-slate">Photo or PDF</span>
-                                </div>
-                                <input id="document-{{ $key }}" type="file" name="documents[{{ $key }}]" accept="image/*,.pdf"
-                                    @class(['block w-full cursor-pointer text-sm text-saas-slate file:mr-4 file:rounded-full file:border-0 file:bg-saas-bg file:px-4 file:py-2 file:text-sm file:font-semibold file:text-saas-navy hover:file:bg-saas-border rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-saas-orange', 'form-input-error' => $errors->has($docField)])
-                                    aria-invalid="{{ $errors->has($docField) ? 'true' : 'false' }}"
-                                    @if($errors->has($docField)) aria-describedby="{{ $errorIdFor($docField) }}" @endif>
-                                @error($docField)
-                                    <p id="{{ $errorIdFor($docField) }}" class="form-error">{{ $message }}</p>
-                                @enderror
-                            </div>
-                        @endforeach
-                    </div>
-                </fieldset>
-
-                <p class="mt-3 text-xs text-saas-slate">
-                    <i data-lucide="info" class="mr-1.5 inline h-3 w-3" aria-hidden="true"></i>
-                    Take clear photos in good lighting. Make sure all text is readable.
-                </p>
-            </div>
-
-            {{-- Section 3: Submit --}}
+            {{-- Section 4: Submit --}}
             <div class="rounded-2xl bg-saas-navy p-7 shadow-lg shadow-saas-navy/20">
                 <div class="mb-5 flex items-center justify-between gap-4">
                     <div>
-                        <p class="text-xs font-semibold uppercase tracking-[0.2em] text-saas-orange-light">Review &amp; Submit</p>
+                        <p class="text-xs font-semibold uppercase tracking-[0.2em] text-saas-orange-light">Review & Submit</p>
                         <p class="text-sm font-medium text-white">Your service request</p>
                     </div>
                     <span class="inline-flex min-h-9 items-center justify-center gap-1 rounded-xl bg-saas-orange px-2.5 py-1 text-sm font-bold tabular-nums text-saas-navy">
@@ -241,7 +314,7 @@
                     <i data-lucide="send" class="h-5 w-5" aria-hidden="true"></i>
                     Send service request
                 </button>
-                <p class="mt-4 text-center text-xs text-white/80">You will receive a tracking code after the service request is recorded.</p>
+                <p class="mt-4 text-center text-xs text-white/80">You will receive a tracking code after the service request is recorded. Pay the desk fee and submit from the tracking page.</p>
             </div>
         </div>
 
@@ -296,19 +369,23 @@
 
             {{-- Process Steps --}}
             <section class="rounded-2xl border border-saas-border bg-saas-bg p-6" aria-labelledby="application-steps-title">
-                <h2 id="application-steps-title" class="font-display text-base font-bold text-saas-navy">What happens next?</h2>
+                <h2 id="application-steps-title" class="font-display text-base font-bold text-saas-navy">How it works</h2>
                 <ol class="mt-4 space-y-3 text-sm text-saas-slate">
                     <li class="flex gap-3">
                         <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-saas-navy text-xs font-bold text-white" aria-hidden="true">1</span>
-                        <span>Share your details and required documents.</span>
+                        <span>Fill the form and upload the documents listed for this service.</span>
                     </li>
                     <li class="flex gap-3">
                         <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-saas-navy text-xs font-bold text-white" aria-hidden="true">2</span>
-                        <span>An operator reviews your request and follows up if needed.</span>
+                        <span>Pay the Digital Cafe desk fee using the QR or share your payment screenshot on WhatsApp.</span>
                     </li>
                     <li class="flex gap-3">
                         <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-saas-navy text-xs font-bold text-white" aria-hidden="true">3</span>
-                        <span>Use your tracking code to check the application status.</span>
+                        <span>Submit the request to the desk — the admin sees your full ticket immediately.</span>
+                    </li>
+                    <li class="flex gap-3">
+                        <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-saas-navy text-xs font-bold text-white" aria-hidden="true">4</span>
+                        <span>Track your request and get an email with the estimated completion time once work starts.</span>
                     </li>
                 </ol>
                 <a href="{{ route('orders.track') }}" class="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-saas-orange-text underline-offset-2 transition-colors hover:text-saas-navy hover:underline">
@@ -322,6 +399,59 @@
 
 </div>{{-- end content-container --}}
 @endsection
+
+<script>
+    (function () {
+        var input = document.getElementById('additional-documents');
+        var output = document.querySelector('[data-dropzone-files]');
+
+        if (!input || !output) {
+            return;
+        }
+
+        function render() {
+            var files = input.files;
+            if (!files || files.length === 0) {
+                output.textContent = 'No additional files selected.';
+                return;
+            }
+
+            output.textContent = Array.prototype.map.call(files, function (file) {
+                return file.name;
+            }).join(', ');
+        }
+
+        input.addEventListener('change', render);
+
+        var zone = input.closest('label');
+        if (!zone) {
+            return;
+        }
+
+        ['dragenter', 'dragover'].forEach(function (eventName) {
+            zone.addEventListener(eventName, function (event) {
+                event.preventDefault();
+                zone.classList.add('border-saas-orange');
+            });
+        });
+
+        ['dragleave', 'drop'].forEach(function (eventName) {
+            zone.addEventListener(eventName, function (event) {
+                event.preventDefault();
+                zone.classList.remove('border-saas-orange');
+            });
+        });
+
+        zone.addEventListener('drop', function (event) {
+            if (!event.dataTransfer || !event.dataTransfer.files.length) {
+                return;
+            }
+
+            input.files = event.dataTransfer.files;
+            render();
+        });
+    })();
+</script>
 
 @if($errors->any())
 <script>

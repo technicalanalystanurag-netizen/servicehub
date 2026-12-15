@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 use Laravel\Scout\Searchable;
 
@@ -15,16 +16,27 @@ class Booking extends Model
 
     // Booking status constants
     public const STATUS_PENDING = 'pending';
+
     public const STATUS_UNDER_REVIEW = 'under_review';
+
     public const STATUS_APPROVED = 'approved';
+
     public const STATUS_REJECTED = 'rejected';
+
     public const STATUS_CANCELLED = 'cancelled';
+
     public const STATUS_COMPLETED = 'completed';
+
     public const STATUS_QUOTATION_SENT = 'quotation_sent';
+
     public const STATUS_QUOTATION_ACCEPTED = 'quotation_accepted';
+
     public const STATUS_QUOTATION_DECLINED = 'quotation_declined';
+
     public const STATUS_QUOTATION_EXPIRED = 'quotation_expired';
+
     public const STATUS_PAYMENT_PENDING = 'payment_pending';
+
     public const STATUS_PAID = 'paid';
 
     // Payment status constants
@@ -90,10 +102,16 @@ class Booking extends Model
         'booking_time',
         'notes',
         'customer_notes',
+        'work_description',
+        'other_work',
+        'notification_opt_in',
+        'customer_submitted_at',
         'operator_notes',
         'admin_notes',
         'status',
         'receipt_path',
+        'payment_screenshot_path',
+        'payment_screenshot_submitted_at',
         'payment_status',
         'payment_reviewed_at',
         'payment_review_note',
@@ -109,6 +127,8 @@ class Booking extends Model
         'proof_reviewed_at',
         'provider_responded_at',
         'completed_at',
+        'estimated_completion_at',
+        'work_started_at',
         'whatsapp_notified',
         'is_test',
     ];
@@ -118,7 +138,10 @@ class Booking extends Model
         return [
             'booking_date' => 'date',
             'total_amount' => 'decimal:2',
+            'notification_opt_in' => 'boolean',
+            'customer_submitted_at' => 'datetime',
             'payment_reviewed_at' => 'datetime',
+            'payment_screenshot_submitted_at' => 'datetime',
             'paid_at' => 'datetime',
             'payment_confirmed_at' => 'datetime',
             'refund_requested_at' => 'datetime',
@@ -127,6 +150,8 @@ class Booking extends Model
             'proof_submitted_at' => 'datetime',
             'proof_reviewed_at' => 'datetime',
             'completed_at' => 'datetime',
+            'estimated_completion_at' => 'datetime',
+            'work_started_at' => 'datetime',
             'whatsapp_notified' => 'boolean',
             'is_test' => 'boolean',
         ];
@@ -160,6 +185,49 @@ class Booking extends Model
     public function documents(): HasMany
     {
         return $this->hasMany(BookingDocument::class)->orderBy('document_type');
+    }
+
+    public function paymentScreenshotDocument(): HasOne
+    {
+        return $this->hasOne(BookingDocument::class)
+            ->where('document_type', 'payment_screenshot')
+            ->latestOfMany();
+    }
+
+    /**
+     * The customer payment receipt bound to this booking.
+     *
+     * The booking keeps a pointer in `receipt_path`; the document row owns
+     * the metadata and the authoritative encrypted path.
+     */
+    public function receiptDocument(): ?BookingDocument
+    {
+        if (! $this->receipt_path) {
+            return null;
+        }
+
+        return $this->documents()
+            ->where('file_path', $this->receipt_path)
+            ->first();
+    }
+
+    /**
+     * The proof-of-work document bound to this booking.
+     */
+    public function proofDocument(): ?BookingDocument
+    {
+        if (! $this->proof_image) {
+            return null;
+        }
+
+        return $this->documents()
+            ->where('file_path', $this->proof_image)
+            ->first();
+    }
+
+    public function refunds(): HasMany
+    {
+        return $this->hasMany(Refund::class);
     }
 
     public function replacements(): HasMany
@@ -209,9 +277,20 @@ class Booking extends Model
         )->latest('operator_bookings.id');
     }
 
+    /**
+     * The signed, authorized URL for the proof-of-work file.
+     *
+     * Proof files are served through the signed document route so a stored
+     * proof can never fall back to a publicly reachable asset URL.
+     */
     public function proofImageUrl(): ?string
     {
-        return $this->proof_image ? asset('storage/'.$this->proof_image) : null;
+        return $this->proofDocument()?->streamUrl();
+    }
+
+    public function paymentScreenshotUrl(): ?string
+    {
+        return $this->paymentScreenshotDocument?->url();
     }
 
     // Payment status helper methods

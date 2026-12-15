@@ -2,15 +2,18 @@
 
 namespace App\Services;
 
+use App\Models\BookingDocument;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Http\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DocumentService
 {
@@ -19,6 +22,19 @@ class DocumentService
     private const SIGNED_URL_TTL_MINUTES = 15;
 
     private const ENCRYPTION_KEY = 'document_encryption';
+
+    /**
+     * Prefix that identifies the persisted receipt-document class.
+     *
+     * Receipts written before encryption-at-rest existed live under this
+     * prefix and may still hold plaintext PDF bytes. Only files that are
+     * bound to a stored receipt document are eligible for migration.
+     */
+    private const RECEIPT_PREFIX = 'receipts/';
+
+    private const RECEIPT_DOCUMENT_TYPE = 'receipt';
+
+    private const PDF_MAGIC = '%PDF';
 
     /**
      * Store an uploaded file with encryption at rest.
@@ -43,13 +59,41 @@ class DocumentService
         $encryptedContent = Crypt::encryptString($content);
 
         // Store encrypted content
-        Storage::disk(self::DISK)->put($relativePath, $encryptedContent);
+        $this->writeEncryptedFile($relativePath, $encryptedContent);
 
         return [
             'path' => $relativePath,
             'original_name' => $originalName,
             'mime_type' => $mimeType,
             'file_size' => $fileSize,
+            'encrypted_path' => $relativePath,
+        ];
+    }
+
+    /**
+     * Store generated content (for example an official receipt) with encryption at rest.
+     *
+     * The bytes are encrypted with the same Laravel Crypt contract used for
+     * uploaded documents, so the signed download/stream flow can decrypt and
+     * serve them without the raw file ever being a readable document.
+     *
+     * @return array{path: string, original_name: string, mime_type: string, file_size: int, encrypted_path: string}
+     */
+    public function storeEncryptedContent(
+        string $content,
+        string $relativeDirectory,
+        string $originalName,
+        string $mimeType = 'application/pdf'
+    ): array {
+        $relativePath = trim($relativeDirectory, '/').'/'.Str::uuid().'.enc';
+
+        $this->writeEncryptedFile($relativePath, Crypt::encryptString($content));
+
+        return [
+            'path' => $relativePath,
+            'original_name' => $originalName,
+            'mime_type' => $mimeType,
+            'file_size' => strlen($content),
             'encrypted_path' => $relativePath,
         ];
     }
@@ -69,9 +113,55 @@ class DocumentService
     }
 
     /**
+     * Determine whether the stored bytes are encrypted with the application key.
+     */
+    public function isEncryptedAtRest(string $encryptedPath): bool
+    {
+        if (! Storage::disk(self::DISK)->exists($encryptedPath)) {
+            return false;
+        }
+
+        try {
+            Crypt::decryptString(Storage::disk(self::DISK)->get($encryptedPath));
+
+            return true;
+        } catch (Exception) {
+            return false;
+        }
+    }
+
+    /**
+     * Encrypt a historical plaintext receipt in place.
+     *
+     * Only receipts persisted under the receipts/ prefix and bound to a stored
+     * receipt document are eligible, so arbitrary plaintext files stay
+     * unreachable and are never rewritten.
+     */
+    public function migrateLegacyPlaintextReceipt(string $encryptedPath): bool
+    {
+        if (! Storage::disk(self::DISK)->exists($encryptedPath)) {
+            return false;
+        }
+
+        $raw = Storage::disk(self::DISK)->get($encryptedPath);
+
+        if (! $this->isLegacyPlaintextReceipt($encryptedPath, $raw)) {
+            return false;
+        }
+
+        $this->encryptStoredContent($encryptedPath, $raw);
+
+        return true;
+    }
+
+    /**
      * Decrypt and stream a document for download.
      *
-     * @return BinaryFileResponse
+     * The decrypted bytes are streamed straight from memory. No plaintext copy
+     * is ever written to the shared temporary directory, so a crashed or
+     * interrupted download cannot leave a readable document on disk.
+     *
+     * @return StreamedResponse
      */
     public function downloadDecrypted(string $encryptedPath)
     {
@@ -79,22 +169,16 @@ class DocumentService
             abort(404, 'Document not found');
         }
 
-        $encryptedContent = Storage::disk(self::DISK)->get($encryptedPath);
-
-        try {
-            $decryptedContent = Crypt::decryptString($encryptedContent);
-        } catch (Exception $e) {
-            \Log::error('Document decryption failed', ['path' => $encryptedPath, 'error' => $e->getMessage()]);
-            abort(500, 'Document decryption failed');
-        }
-
-        // Create temporary file for download
-        $tempPath = sys_get_temp_dir().'/'.Str::uuid().'.tmp';
-        file_put_contents($tempPath, $decryptedContent);
+        $decryptedContent = $this->resolveDecryptedContent($encryptedPath);
 
         $originalName = $this->extractOriginalName($encryptedPath);
 
-        return response()->download($tempPath, $originalName)->deleteFileAfterSend(true);
+        return response()->streamDownload(function () use ($decryptedContent): void {
+            echo $decryptedContent;
+        }, $originalName, [
+            'Content-Type' => $this->guessMimeType($encryptedPath),
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     /**
@@ -108,14 +192,7 @@ class DocumentService
             abort(404, 'Document not found');
         }
 
-        $encryptedContent = Storage::disk(self::DISK)->get($encryptedPath);
-
-        try {
-            $decryptedContent = Crypt::decryptString($encryptedContent);
-        } catch (Exception $e) {
-            \Log::error('Document decryption failed', ['path' => $encryptedPath, 'error' => $e->getMessage()]);
-            abort(500, 'Document decryption failed');
-        }
+        $decryptedContent = $this->resolveDecryptedContent($encryptedPath);
 
         $mimeType = $this->guessMimeType($encryptedPath);
 
@@ -125,6 +202,91 @@ class DocumentService
             'Cache-Control' => 'private, max-age=0, must-revalidate',
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    /**
+     * Resolve the readable bytes for a stored document.
+     *
+     * Encrypted content is decrypted with the application key. A historical
+     * plaintext receipt is served as-is and migrated to encrypted storage in
+     * place, which keeps its signed URL valid.
+     */
+    protected function resolveDecryptedContent(string $encryptedPath): string
+    {
+        $raw = Storage::disk(self::DISK)->get($encryptedPath);
+
+        try {
+            return Crypt::decryptString($raw);
+        } catch (Exception $e) {
+            // Not encrypted with the current application key: this may be a
+            // historical plaintext receipt, which is migrated on read.
+            Log::warning('Document is not encrypted with the current key', [
+                'path' => $encryptedPath,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        if ($this->isLegacyPlaintextReceipt($encryptedPath, $raw)) {
+            $this->encryptStoredContent($encryptedPath, $raw);
+
+            return $raw;
+        }
+
+        Log::error('Document decryption failed', ['path' => $encryptedPath]);
+
+        abort(500, 'Document decryption failed');
+    }
+
+    /**
+     * Determine whether the stored bytes are a legacy plaintext receipt that
+     * may be migrated.
+     */
+    protected function isLegacyPlaintextReceipt(string $encryptedPath, string $raw): bool
+    {
+        if (! str_starts_with($encryptedPath, self::RECEIPT_PREFIX)) {
+            return false;
+        }
+
+        if (! str_starts_with($raw, self::PDF_MAGIC)) {
+            return false;
+        }
+
+        return BookingDocument::query()
+            ->where('file_path', $encryptedPath)
+            ->where('document_type', self::RECEIPT_DOCUMENT_TYPE)
+            ->exists();
+    }
+
+    /**
+     * Replace the stored bytes with their encrypted equivalent.
+     */
+    protected function encryptStoredContent(string $encryptedPath, string $plaintext): void
+    {
+        $this->writeEncryptedFile($encryptedPath, Crypt::encryptString($plaintext));
+
+        Log::info('Legacy plaintext receipt migrated to encrypted storage', [
+            'path' => $encryptedPath,
+        ]);
+    }
+
+    /**
+     * Write encrypted bytes to the encrypted document disk.
+     *
+     * The filesystem driver reports a failed write by returning false. That
+     * result must never be ignored, otherwise the caller would persist a
+     * document row for bytes that were never stored.
+     */
+    protected function writeEncryptedFile(string $relativePath, string $encryptedContent): void
+    {
+        $disk = Storage::disk(self::DISK);
+
+        $written = $disk->put($relativePath, $encryptedContent);
+
+        if ($written === false || ! $disk->exists($relativePath)) {
+            throw new RuntimeException(
+                "The encrypted document could not be written to storage (path: {$relativePath})."
+            );
+        }
     }
 
     /**
@@ -165,12 +327,21 @@ class DocumentService
     }
 
     /**
-     * Extract original filename from encrypted path structure.
-     * Path format: {bookingId}/{type}/{uuid}.enc
-     * We store original name in a separate metadata file or infer from booking document record.
+     * Extract the original filename for a stored document.
+     *
+     * The persisted document record is the authoritative source for the
+     * original name; the encrypted path only carries an opaque identifier.
      */
     private function extractOriginalName(string $encryptedPath): string
     {
+        $document = BookingDocument::query()
+            ->where('file_path', $encryptedPath)
+            ->first();
+
+        if ($document?->original_name) {
+            return $document->original_name;
+        }
+
         $pathInfo = pathinfo($encryptedPath);
         $uuid = $pathInfo['filename']; // filename without .enc
 
@@ -178,15 +349,28 @@ class DocumentService
     }
 
     /**
-     * Guess MIME type from encrypted path or fallback.
+     * Resolve the MIME type for a stored document.
+     *
+     * The persisted document record is authoritative; encrypted paths carry
+     * no usable extension, so an unknown document falls back to a safe
+     * generic binary type.
      */
     private function guessMimeType(string $encryptedPath): string
     {
+        $document = BookingDocument::query()
+            ->where('file_path', $encryptedPath)
+            ->first();
+
+        if ($document?->mime_type) {
+            return $document->mime_type;
+        }
+
         $extension = strtolower(pathinfo($encryptedPath, PATHINFO_EXTENSION));
 
-        // Since files are stored as .enc, we need to check metadata
-        // For now, default to application/octet-stream
-        // In production, you'd store MIME type in a metadata file or database
+        if ($extension === 'pdf') {
+            return 'application/pdf';
+        }
+
         return 'application/octet-stream';
     }
 

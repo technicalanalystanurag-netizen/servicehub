@@ -71,6 +71,18 @@
                     <p class="text-xs font-semibold text-saas-slate uppercase">Operator</p>
                     <p class="text-saas-navy font-medium">{{ $booking->currentOperator->name ?? 'Not assigned' }}</p>
                 </div>
+                <div class="p-4 bg-saas-bg rounded-lg">
+                    <p class="text-xs font-semibold text-saas-slate uppercase">Work Started</p>
+                    <p class="text-saas-navy font-medium">{{ $booking->work_started_at ? $booking->work_started_at->format('d M Y, h:i A') : 'Not started yet' }}</p>
+                </div>
+                <div class="p-4 bg-saas-bg rounded-lg">
+                    <p class="text-xs font-semibold text-saas-slate uppercase">Estimated Completion</p>
+                    <p class="text-saas-navy font-medium">{{ $booking->estimated_completion_at ? $booking->estimated_completion_at->format('d M Y, h:i A') : 'Will be shared after review' }}</p>
+                </div>
+                <div class="p-4 bg-saas-bg rounded-lg">
+                    <p class="text-xs font-semibold text-saas-slate uppercase">Submitted to Desk</p>
+                    <p class="text-saas-navy font-medium">{{ $booking->customer_submitted_at ? $booking->customer_submitted_at->format('d M Y, h:i A') : 'Not submitted yet' }}</p>
+                </div>
             </div>
 
             {{-- Fee Separation Disclosure --}}
@@ -87,6 +99,66 @@
                         </p>
                     </div>
                 </div>
+
+            {{-- Demo QR + Payment Screenshot + WhatsApp --}}
+            <div class="mb-6 rounded-2xl border border-saas-border bg-saas-bg p-5">
+                <h3 class="text-lg font-bold text-saas-navy">Step 2: Payment (Demo QR)</h3>
+                <p class="mt-1 text-sm text-saas-slate">Scan this demo QR, pay the amount, then upload screenshot. You can also share screenshot on WhatsApp.</p>
+                <div class="mt-4 grid gap-5 md:grid-cols-2 items-start">
+                    <div class="rounded-xl border border-saas-border bg-white p-4 text-center">
+                        @if(!empty($paymentQr))
+                            <img src="{{ $paymentQr }}" alt="Demo payment QR" class="mx-auto h-52 w-52 rounded-lg border border-saas-border bg-white p-2">
+                        @else
+                            <div class="mx-auto flex h-52 w-52 items-center justify-center rounded-lg border border-dashed border-saas-border text-sm text-saas-slate">Demo QR unavailable</div>
+                        @endif
+                        <p class="mt-3 text-sm font-semibold text-saas-navy">Amount: {{ $booking->total_amount !== null ? 'Rs '.number_format((float) $booking->total_amount, 2) : 'To be confirmed' }}</p>
+                        <p class="text-xs text-saas-slate">Demo UPI QR for testing flow</p>
+                    </div>
+                    <div>
+                        @if($canUploadPaymentScreenshot)
+                            <form method="POST" action="{{ route('bookings.payment-screenshot', $booking) }}" enctype="multipart/form-data" class="space-y-3">
+                                @csrf
+                                <label for="payment_screenshot" class="block text-sm font-medium text-saas-navy">Upload payment screenshot / PDF</label>
+                                <input id="payment_screenshot" name="payment_screenshot" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" required class="block w-full rounded-lg border border-saas-border bg-white px-3 py-2 text-sm">
+                                @error('payment_screenshot') <p class="text-xs text-saas-danger">{{ $message }}</p> @enderror
+                                <button type="submit" class="w-full bg-saas-orange hover:bg-saas-orange-dark text-white px-5 py-3 text-sm font-semibold rounded-xl transition">Submit Payment Screenshot</button>
+                            </form>
+                        @endif
+
+                        @if($booking->payment_screenshot_path)
+                            <div class="mt-3 rounded-lg border border-saas-success/30 bg-saas-success/10 px-3 py-2 text-sm text-saas-success">
+                                Screenshot uploaded {{ optional($booking->payment_screenshot_submitted_at)->diffForHumans() }}.
+                                @if($paymentScreenshotUrl)
+                                    <a href="{{ $paymentScreenshotUrl }}" target="_blank" class="underline font-medium">View</a>
+                                @endif
+                            </div>
+                        @endif
+
+                        @if(!empty($whatsappShareUrl))
+                            <a href="{{ $whatsappShareUrl }}" target="_blank" class="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-green-600 bg-green-600 px-5 py-3 text-sm font-semibold text-white hover:bg-green-700 transition">
+                                Share Screenshot on WhatsApp
+                            </a>
+                            <p class="mt-2 text-xs text-saas-slate">WhatsApp will open with your tracking details. Attach the payment screenshot there and send.</p>
+                        @endif
+                    </div>
+                </div>
+            </div>
+
+            {{-- Step 3: Final submit to the admin desk --}}
+            <div class="mb-6 rounded-2xl border border-saas-border bg-saas-surface p-5">
+                <h3 class="text-lg font-bold text-saas-navy">Step 3: Submit to Admin Desk</h3>
+                @if($booking->customer_submitted_at)
+                    <p class="mt-1 text-sm text-saas-slate">Submitted on {{ $booking->customer_submitted_at->format('d M Y, h:i A') }}. The admin has your full ticket — documents, work description, and payment proof.</p>
+                @elseif(!empty($canSubmitRequest))
+                    <p class="mt-1 text-sm text-saas-slate">Once you have paid and attached the proof, submit the request. The admin then sees every detail you filled in and can start the work.</p>
+                    <form method="POST" action="{{ route('orders.submit', $booking) }}" class="mt-4">
+                        @csrf
+                        <button type="submit" class="w-full bg-saas-navy hover:bg-saas-navy-dark text-white px-5 py-3 text-sm font-semibold rounded-xl transition">Submit to Admin Desk</button>
+                    </form>
+                @else
+                    <p class="mt-1 text-sm text-saas-slate">Waiting for the applicant to confirm this request. The desk has every detail you filled in and can start the work.</p>
+                @endif
+            </div>
             </div>
 
             <div class="border-l border-saas-border pl-6 ml-2 space-y-6">
@@ -193,8 +265,12 @@
                                                 class="text-xs text-saas-danger hover:underline">Cancel</button>
                                     @endif
                                     @if($replacement->status === 'approved')
-                                        <a href="{{ $replacement->stream_url }}" target="_blank" 
-                                           class="text-xs text-saas-navy hover:underline">View</a>
+                                        @if($canViewReplacementDocuments)
+                                            <a href="{{ $replacement->stream_url }}" target="_blank"
+                                               class="text-xs text-saas-navy hover:underline">View</a>
+                                        @else
+                                            <span class="text-xs text-saas-slate">Sign in to view</span>
+                                        @endif
                                     @endif
                                 </div>
                             </div>

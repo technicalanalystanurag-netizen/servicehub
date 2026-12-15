@@ -91,15 +91,27 @@ class AdminWorkspaceTest extends TestCase
     #[Test]
     public function dashboard_earnings_exclude_unpaid_and_failed_payments(): void
     {
-        $this->booking(['status' => 'completed', 'payment_status' => 'paid', 'total_amount' => 100]);
-        $this->booking(['status' => 'completed', 'payment_status' => 'unpaid', 'total_amount' => 900]);
-        $this->booking(['status' => 'completed', 'payment_status' => 'failed', 'total_amount' => 800]);
-        $this->booking(['status' => 'completed', 'payment_status' => 'pending_review', 'total_amount' => 700]);
+        $paid = $this->booking(['status' => 'completed', 'payment_status' => 'paid', 'total_amount' => 100]);
+        $unpaid = $this->booking(['status' => 'completed', 'payment_status' => 'unpaid', 'total_amount' => 900]);
+        $failed = $this->booking(['status' => 'completed', 'payment_status' => 'failed', 'total_amount' => 800]);
+        $pending = $this->booking(['status' => 'completed', 'payment_status' => 'pending_review', 'total_amount' => 700]);
 
         $stats = $this->actingAs($this->admin())->get('/admin')->viewData('stats');
 
-        $this->assertSame(100.0, $stats['collected_total']);
+        // A fixed-price booking is repriced from the service pricing snapshot
+        // when it is created, so the collected total is read back from the
+        // booking itself rather than from the requested amount.
+        $collected = (float) $paid->fresh()->total_amount;
+        $this->assertGreaterThan(0, $collected);
+        $this->assertSame($collected, $stats['collected_total']);
         $this->assertSame(0.0, $stats['govt_fees_recorded']);
+
+        // The unpaid, failed and pending bookings never reach the dashboard.
+        $excluded = (float) $unpaid->fresh()->total_amount
+            + (float) $failed->fresh()->total_amount
+            + (float) $pending->fresh()->total_amount;
+        $this->assertGreaterThan(0, $excluded);
+        $this->assertLessThan($collected + $excluded, $stats['collected_total']);
     }
 
     #[Test]
@@ -196,7 +208,9 @@ class AdminWorkspaceTest extends TestCase
         $summary = $response->viewData('summary');
         $this->assertSame(2, $summary['records']);
         $this->assertSame(1, $summary['completed']);
-        $this->assertSame(300.0, $summary['collected']);
+        // The archived booking is repriced from the service pricing snapshot
+        // when it is created, so the collected total is read back from it.
+        $this->assertSame((float) $completed->fresh()->total_amount, $summary['collected']);
         $this->assertSame(1, $summary['operators']);
     }
 
@@ -379,7 +393,12 @@ class AdminWorkspaceTest extends TestCase
     {
         $admin = $this->admin();
         $operator = $this->operator();
-        $booking = $this->booking(['status' => 'approved']);
+        // Starting the work e-mails the customer, so the request must carry
+        // the address the notification is sent to.
+        $booking = $this->booking([
+            'status' => 'approved',
+            'customer_email' => 'desk.customer@example.test',
+        ]);
         $assignment = OperatorBooking::create([
             'booking_id' => $booking->id,
             'operator_id' => $operator->id,
@@ -391,6 +410,14 @@ class AdminWorkspaceTest extends TestCase
 
         $this->assertSame('in_progress', $booking->fresh()->status);
         $this->assertSame('in_progress', $assignment->fresh()->status);
+        $this->assertNotNull($booking->fresh()->work_started_at);
+        $this->assertNotNull($booking->fresh()->estimated_completion_at);
+        $this->assertDatabaseHas('notification_logs', [
+            'booking_id' => $booking->id,
+            'event_type' => 'booking_work_started',
+            'recipient' => 'desk.customer@example.test',
+            'delivery_status' => 'sent',
+        ]);
 
         $pending = $this->booking(['status' => 'pending']);
         $this->actingAs($admin)->patch(route('admin.requests.progress', $pending))->assertSessionHasErrors('action');

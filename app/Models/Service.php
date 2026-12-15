@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Services\PricingCalculationService;
+use App\Services\PricingCalculatorService;
 use App\Services\TaxCalculationService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use InvalidArgumentException;
 use Laravel\Scout\Searchable;
 
 class Service extends Model
@@ -101,16 +104,30 @@ class Service extends Model
             && $this->tax_verified_at !== null;
     }
 
+    /**
+     * The approved fixed catalogue price for this service.
+     *
+     * Manual-quote services never expose a fixed checkout price: their price
+     * is set by an admin quotation, not by the catalogue.
+     */
     public function totalPayable(): ?float
     {
+        if ($this->requiresManualQuote()) {
+            return null;
+        }
+
         if (! $this->hasApprovedCafeCharge() || ! $this->hasVerifiedGovernmentFee() || ! $this->hasVerifiedTaxAmount()) {
             return null;
         }
 
-        return round(
-            (float) $this->government_fee + (float) $this->cafe_service_charge + (float) $this->tax_amount,
-            2
-        );
+        return app(PricingCalculatorService::class)->calculateComponents(
+            (float) $this->government_fee,
+            (float) $this->cafe_service_charge,
+            0.0,
+            (float) $this->tax_amount,
+            0.0,
+            (string) ($this->tax_treatment_type ?? TaxCalculationService::TREATMENT_NOT_APPLICABLE)
+        )['total_payable'];
     }
 
     public function isPubliclyAvailable(): bool
@@ -132,6 +149,59 @@ class Service extends Model
     }
 
     /**
+     * Whether the persisted pricing mode and request mode describe one coherent
+     * pricing mode. A fixed-price service cannot also require a manual quote.
+     */
+    public function hasConflictingPricingModes(): bool
+    {
+        return $this->getPricingType() === 'fixed' && $this->request_mode === 'manual_quote';
+    }
+
+    /**
+     * Why this service cannot be published in the public catalogue, if anything.
+     */
+    public function catalogueSkipReason(): ?string
+    {
+        if ($this->hasConflictingPricingModes()) {
+            return 'Conflicting pricing mode: a fixed-price service cannot require a manual quote.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Parse the published document checklist into ordered upload slots.
+     *
+     * The checklist is stored as a newline separated string and may be
+     * numbered ("1. Aadhaar Card"). The numbering is stripped so the label
+     * reads naturally next to its upload input, and an empty checklist still
+     * yields one generic slot so the apply form always has a place to attach
+     * a document.
+     *
+     * @return array<int, array{key: int, label: string}>
+     */
+    public function documentChecklistItems(): array
+    {
+        $items = [];
+
+        foreach (preg_split('/\R/u', (string) ($this->document_checklist ?? '')) ?: [] as $line) {
+            $label = trim((string) preg_replace('/^\s*\d+[\.\)]\s*/u', '', $line));
+
+            if ($label === '') {
+                continue;
+            }
+
+            $items[] = ['key' => count($items), 'label' => $label];
+        }
+
+        if ($items === []) {
+            $items[] = ['key' => 0, 'label' => 'Supporting Document'];
+        }
+
+        return $items;
+    }
+
+    /**
      * Get the pricing type: 'fixed' or 'manual_quote'.
      */
     public function getPricingType(): string
@@ -141,10 +211,13 @@ class Service extends Model
 
     /**
      * Check if this service uses fixed pricing (no quotation required).
+     *
+     * A service that requires a manual quote never has a fixed price, even if
+     * a legacy row still carries a fixed pricing type.
      */
     public function isFixedPrice(): bool
     {
-        return $this->pricing_type === 'fixed';
+        return $this->pricing_type === 'fixed' && ! $this->requiresManualQuote();
     }
 
     /**
@@ -165,6 +238,10 @@ class Service extends Model
         ?float $additionalCharges = null,
         ?float $discount = null
     ): array {
+        if ($discount !== null && $discount > 0 && ! $this->allowsDiscount()) {
+            throw new InvalidArgumentException('This service is not eligible for a discount.');
+        }
+
         $pricingService = app(PricingCalculationService::class);
 
         return $pricingService->calculatePricing($this, $cafeServiceCharge, $additionalCharges, $discount);

@@ -658,11 +658,13 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 
+@php($whatsappAdminNumber = preg_replace('/\D+/', '', (string) config('services.whatsapp.admin_number')))
+
 @if(app()->environment('qa'))
-    <a href="{{ route('contact') }}" class="fixed bottom-4 right-4 z-[60] rounded-xl bg-saas-navy px-4 py-3 text-sm font-semibold text-white shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-saas-orange" aria-label="Open QA support information">
+    <a href="{{ route('contact') }}" class="fixed bottom-4 right-4 z-[60] top-auto rounded-xl bg-saas-navy px-4 py-3 text-sm font-semibold text-white shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-saas-orange" aria-label="Open QA support information">
         QA support info
     </a>
-@else
+@elseif($whatsappAdminNumber !== '')
 <div id="waBox" class="wa-box" role="dialog" aria-label="WhatsApp support chat">
     <div class="wa-header">
         <svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -678,13 +680,9 @@ document.addEventListener('DOMContentLoaded', () => {
         <p>👋 Hello! How can we help you?</p>
     </div>
     <div class="wa-footer">
-        @if(config('ui.business.whatsapp'))
-        <a href="https://wa.me/{{ config('ui.business.whatsapp') }}?text=Hello%20I%20want%20service%20from%20{{ urlencode(config('ui.brand.name')) }}" target="_blank">
+        <a href="https://wa.me/{{ $whatsappAdminNumber }}?text=Hello%20I%20want%20service%20from%20{{ urlencode(config('ui.brand.name')) }}" target="_blank" rel="noopener noreferrer">
             Chat on WhatsApp
         </a>
-        @else
-        <span class="text-sm text-saas-slate">WhatsApp contact not configured</span>
-        @endif
     </div>
 </div>
 

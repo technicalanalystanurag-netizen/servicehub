@@ -1,13 +1,21 @@
 @extends('layouts.app')
 
 @section('content')
+@php
+    // Resolve guards explicitly: the default guard changes while a provider is
+    // authenticated, so auth()->user() must not be assumed to be a web user.
+    $webUser = auth()->guard('web')->user();
+    $isAdmin = $webUser !== null && $webUser->isAdmin();
+    $customerName = $booking->user?->name ?? ($booking->customer_name ?: 'Guest customer');
+@endphp
+
 <section class="mx-auto max-w-5xl">
     <div class="border-b border-saas-border pb-8">
         <p class="text-sm font-semibold uppercase tracking-[0.24em] text-saas-navy-muted">Booking detail</p>
         <div class="mt-4 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
                 <h1 class="text-5xl font-semibold tracking-tight text-saas-navy">{{ $booking->service->name }}</h1>
-                <p class="mt-4 text-saas-navy-muted">Booked by {{ $user->name }}</p>
+                <p class="mt-4 text-saas-navy-muted">Booked by {{ $customerName }}</p>
             </div>
             <div class="flex flex-wrap gap-2">
                 <x-status-badge :status="$booking->status" />
@@ -18,6 +26,19 @@
             </div>
         </div>
     </div>
+
+    <!-- Payment information -->
+    @if($booking->payment_status !== 'paid')
+        <section class="rounded-lg border border-saas-border p-6 shadow-sm bg-saas-bg">
+            <h2 class="text-lg font-bold text-saas-navy mb-4">Payment</p>
+            <div class="flex flex-col items-center justify-center py-8">
+                <div class="w-full bg-white rounded-lg border border-saas-border p-6 shadow-sm">
+                    <p class="text-center text-sm font-semibold text-saas-navy">Use the secure payment link to complete payment. Do not share your tracking code with third parties.</p>
+                </div>
+                <p class="mt-4 text-saas-navy font-semibold">Amount due: ₹{{ $booking->total_amount }}</p>
+            </div>
+        </section>
+        @endif
 
     <div class="mt-8 grid gap-8 lg:grid-cols-[1fr_360px]">
         <div>
@@ -44,6 +65,63 @@
                 <h2 class="text-sm font-semibold uppercase tracking-[0.18em] text-saas-navy-muted">Notes</h2>
                 <p class="mt-3 leading-7 text-saas-navy-muted">{{ $booking->notes ?: 'No notes provided.' }}</p>
             </div>
+
+            {{-- Customer submission: everything the applicant filled in and uploaded --}}
+            @if($isAdmin)
+                <div class="mt-6 border border-saas-border rounded-lg p-6 shadow-sm" data-testid="customer-submission">
+                    <h2 class="text-sm font-semibold uppercase tracking-[0.18em] text-saas-navy-muted">Customer Submission</h2>
+
+                    <dl class="mt-4 grid gap-4 sm:grid-cols-2">
+                        <div>
+                            <dt class="text-xs font-semibold uppercase tracking-wider text-saas-navy-muted">Describe Specific Work</dt>
+                            <dd class="mt-1 leading-7 text-saas-navy">{{ $booking->work_description ?: 'Not provided' }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-semibold uppercase tracking-wider text-saas-navy-muted">Other Work</dt>
+                            <dd class="mt-1 leading-7 text-saas-navy">{{ $booking->other_work ?: 'Not provided' }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-semibold uppercase tracking-wider text-saas-navy-muted">Customer Notes</dt>
+                            <dd class="mt-1 leading-7 text-saas-navy">{{ $booking->customer_notes ?: 'Not provided' }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-semibold uppercase tracking-wider text-saas-navy-muted">WhatsApp Number</dt>
+                            <dd class="mt-1 text-saas-navy">{{ $booking->whatsapp_number ?: '—' }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-semibold uppercase tracking-wider text-saas-navy-muted">WhatsApp Updates</dt>
+                            <dd class="mt-1 text-saas-navy">{{ $booking->notification_opt_in ? 'Opted in' : 'Not opted in' }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-semibold uppercase tracking-wider text-saas-navy-muted">Submitted to Desk</dt>
+                            <dd class="mt-1 text-saas-navy">{{ $booking->customer_submitted_at ? $booking->customer_submitted_at->format('d M Y, H:i') : 'Waiting for customer' }}</dd>
+                        </div>
+                    </dl>
+
+                    <h3 class="mt-6 text-sm font-semibold uppercase tracking-[0.18em] text-saas-navy-muted">Uploaded Documents</h3>
+                    @if($booking->documents->isNotEmpty())
+                        <ul class="mt-3 space-y-2">
+                            @foreach($booking->documents as $document)
+                                <li class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-saas-border bg-saas-bg px-3 py-2 text-sm">
+                                    <span class="font-medium text-saas-navy">{{ $document->document_label }}</span>
+                                    <span class="text-xs text-saas-navy-muted">{{ $document->original_name }}</span>
+                                    @if($document->url())
+                                        <a href="{{ $document->url() }}" target="_blank" class="text-xs font-semibold text-saas-orange-text underline-offset-2 hover:underline">Open</a>
+                                    @endif
+                                </li>
+                            @endforeach
+                        </ul>
+                    @else
+                        <p class="mt-3 text-sm text-saas-navy-muted">No documents uploaded.</p>
+                    @endif
+
+                    @if($booking->payment_screenshot_path)
+                        <h3 class="mt-6 text-sm font-semibold uppercase tracking-[0.18em] text-saas-navy-muted">Payment Screenshot</h3>
+                        <p class="mt-2 text-sm text-saas-navy-muted">Submitted: {{ optional($booking->payment_screenshot_submitted_at)->format('d M Y, H:i') ?? '—' }}</p>
+                        <a href="{{ $booking->paymentScreenshotUrl() }}" target="_blank" class="mt-2 inline-flex items-center rounded-md border border-saas-navy px-4 py-2 text-sm font-bold text-saas-navy hover:bg-saas-navy hover:text-white">Open Payment Screenshot</a>
+                    @endif
+                </div>
+            @endif
 
             @if($booking->provider)
                 <div class="mt-6 rounded-lg border border-saas-border bg-white p-6 shadow-sm">
@@ -89,7 +167,7 @@
                 </div>
             @endif
 
-            @if(! auth()->user()->isAdmin() && $booking->payment_status === 'rejected')
+            @if(! $isAdmin && $booking->payment_status === 'rejected')
                 <form method="POST" action="{{ route('bookings.receipt.update', $booking) }}" enctype="multipart/form-data" class="mt-6 border border-saas-border bg-white p-6">
                     @csrf
                     @method('PATCH')
@@ -105,7 +183,7 @@
 
         <aside class="h-fit border border-saas-border bg-white p-6 shadow-sm">
             <h2 class="text-xl font-semibold text-saas-navy">Payment receipt</h2>
-            <p class="mt-2 text-sm text-saas-navy-muted">Stored securely in public storage for review.</p>
+            <p class="mt-2 text-sm text-saas-navy-muted">Uploaded receipt for this booking.</p>
 
             <div class="mt-5">
                 @if($receiptUrl && $isReceiptImage)
@@ -123,7 +201,7 @@
                 @endif
             </div>
 
-            @if(auth()->user()->isAdmin())
+            @if($isAdmin)
                 <div class="mt-6 border-t border-saas-border pt-4 text-xs text-saas-navy-muted space-y-1">
                     <p><span class="font-semibold">Configured:</span> {{ $setting && $setting->activeyn ? 'Yes (active setting found)' : 'No active setting saved' }}</p>
                     <p class="mt-1"><span class="font-semibold">Mailer:</span> dynamic_smtp (falls back to default mailer when not configured)</p>
@@ -139,7 +217,7 @@
     </div>
 
     <div class="mt-8">
-        <a href="{{ auth()->user()->isAdmin() ? route('admin.bookings.index') : route('bookings.index') }}" class="border border-saas-border-strong px-5 py-3 text-sm font-semibold text-saas-navy transition hover:border-saas-navy">Back</a>
+        <a href="{{ $isAdmin ? route('admin.bookings.index') : route('bookings.index') }}" class="border border-saas-border-strong px-5 py-3 text-sm font-semibold text-saas-navy transition hover:border-saas-navy">Back</a>
     </div>
 </section>
 @endsection

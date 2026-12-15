@@ -62,7 +62,7 @@ return [
         'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID', ''),
         'business_account_id' => env('WHATSAPP_BUSINESS_ACCOUNT_ID', ''),
         'access_token' => env('WHATSAPP_ACCESS_TOKEN', ''),
-        'admin_number' => env('WHATSAPP_ADMIN_NUMBER', '+917991682074'),
+        'admin_number' => env('WHATSAPP_ADMIN_NUMBER', ''),
         'notification_template' => env('WHATSAPP_NOTIFICATION_TEMPLATE', ''),
     ],
 

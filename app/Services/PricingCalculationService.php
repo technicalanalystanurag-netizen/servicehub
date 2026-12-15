@@ -49,7 +49,7 @@ class PricingCalculationService
         $discount = (float) ($discount ?? 0);
 
         // Validate discount eligibility
-        if ($discount > 0 && ! $service->discount_eligible) {
+        if ($discount > 0 && ! $service->allowsDiscount()) {
             Log::warning('Discount applied to non-eligible service', [
                 'service_id' => $service->id,
                 'discount' => $discount,
@@ -57,27 +57,35 @@ class PricingCalculationService
             $discount = 0.00;
         }
 
-        // Calculate subtotal before tax: govt_fee + cafe_charge + additional - discount
-        $subtotal = round($govtFee + $cafeCharge + $additional - $discount, 2);
-
         // Calculate tax using tax calculation service
         $taxService = app(TaxCalculationService::class);
+        $calculator = app(PricingCalculatorService::class);
+        $subtotal = $calculator->subtotalBeforeTax($govtFee, $cafeCharge, $additional, $discount);
         $taxResult = $taxService->calculateTotalWithTax($service, $subtotal);
 
-        $totalPayable = round($taxResult['total_amount'], 2);
+        // Components and total are assembled by the canonical calculator so the
+        // catalogue, model and quotation paths cannot disagree.
+        $components = $calculator->calculateComponents(
+            $govtFee,
+            $cafeCharge,
+            $additional,
+            (float) $taxResult['tax_amount'],
+            $discount,
+            (string) ($service->tax_treatment_type ?? TaxCalculationService::TREATMENT_NOT_APPLICABLE)
+        );
 
         $breakdown = [
-            'currency' => self::CURRENCY_INR,
-            'government_fee' => round($govtFee, 2),
-            'cafe_service_charge' => round($cafeCharge, 2),
-            'additional_charges' => round($additional, 2),
-            'discount_amount' => round($discount, 2),
-            'subtotal_before_tax' => round($subtotal, 2),
-            'tax_amount' => $taxResult['tax_amount'],
+            'currency' => $components['currency'],
+            'government_fee' => $components['government_fee'],
+            'cafe_service_charge' => $components['cafe_service_charge'],
+            'additional_charges' => $components['additional_charges'],
+            'discount_amount' => $components['discount_amount'],
+            'subtotal_before_tax' => $components['subtotal_before_tax'],
+            'tax_amount' => $components['tax_amount'],
             'tax_rate' => $taxResult['tax_rate'],
             'tax_treatment' => $service->tax_treatment_type,
             'tax_jurisdiction' => $service->tax_jurisdiction,
-            'total_payable' => $totalPayable,
+            'total_payable' => $components['total_payable'],
             'is_government_fee_revenue' => false, // Govt fee is NEVER cafe revenue
             'calculated_at' => now()->toIso8601String(),
         ];
@@ -120,37 +128,51 @@ class PricingCalculationService
      */
     public function calculateOperatorEarning(Service $service, float $cafeServiceCharge): array
     {
-        $rule = $service->operator_earning_rule ?? 'percentage_of_cafe_charge';
-        $value = (float) ($service->operator_earning_value ?? 0);
+        return $this->calculateOperatorEarningForRule(
+            $cafeServiceCharge,
+            (string) ($service->operator_earning_rule ?? 'percentage_of_cafe_charge'),
+            (float) ($service->operator_earning_value ?? 0),
+            $service->id
+        );
+    }
+
+    /**
+     * Calculate operator earnings from an immutable rule/value snapshot.
+     */
+    public function calculateOperatorEarningForRule(
+        float $cafeServiceCharge,
+        string $rule,
+        float $value,
+        ?int $serviceId = null
+    ): array {
+        $cafeServiceCharge = max(0.00, round($cafeServiceCharge, 2));
 
         switch ($rule) {
             case 'fixed_amount':
                 $operatorEarning = round($value, 2);
-                $companyShare = round($cafeServiceCharge - $operatorEarning, 2);
                 $method = 'fixed_amount';
                 break;
 
             case 'percentage_of_cafe_charge':
                 $percentage = $value > 0 ? $value : 80.0; // Default 80% to operator
                 $operatorEarning = round($cafeServiceCharge * ($percentage / 100), 2);
-                $companyShare = round($cafeServiceCharge - $operatorEarning, 2);
                 $method = 'percentage_of_cafe_charge';
                 break;
 
             case 'custom':
             default:
                 $operatorEarning = round($value, 2);
-                $companyShare = round($cafeServiceCharge - $operatorEarning, 2);
                 $method = 'custom';
                 break;
         }
 
-        // Ensure non-negative
-        $operatorEarning = max(0.00, $operatorEarning);
-        $companyShare = max(0.00, $companyShare);
+        // An operator can never be paid more than the remaining service
+        // revenue, including after a partial refund reduces that revenue.
+        $operatorEarning = min($cafeServiceCharge, max(0.00, $operatorEarning));
+        $companyShare = max(0.00, round($cafeServiceCharge - $operatorEarning, 2));
 
         Log::info('Operator earning calculated', [
-            'service_id' => $service->id,
+            'service_id' => $serviceId,
             'cafe_service_charge' => $cafeServiceCharge,
             'operator_earning' => $operatorEarning,
             'company_share' => $companyShare,

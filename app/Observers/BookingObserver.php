@@ -33,8 +33,19 @@ class BookingObserver
         // Record SLA event: request received
         $this->slaService->recordEvent($booking, 'request_received', 'request');
 
-        // Auto-create quotation for fixed-price services (no customer approval needed)
-        if ($booking->service && $booking->service->isFixedPrice()) {
+        // Auto-create quotations only for account-backed bookings because
+        // quotations.customer_id is required; guest bookings remain quote-free.
+        // Manual-quote services are excluded: their price is only known once an
+        // admin reviews the request, so auto-accepting a quotation would set a
+        // price nobody agreed to.
+        if (
+            $booking->service
+            && $booking->service->isFixedPrice()
+            && ! $booking->service->requiresManualQuote()
+            && $booking->user_id !== null
+            && ! $booking->quotation_id
+            && ! $booking->quotation_snapshot
+        ) {
             $this->createAutoQuotationForFixedPriceService($booking);
         }
     }
@@ -56,6 +67,8 @@ class BookingObserver
 
         // Calculate validity: 30 days from now
         $validUntil = now()->addDays(30);
+        $acceptedAt = now();
+        $operatorEarning = $booking->service->calculateOperatorEarning($pricing['cafe_service_charge']);
 
         $quotation = Quotation::create([
             'reference_number' => (new Quotation)->generateReference(),
@@ -74,14 +87,33 @@ class BookingObserver
             'currency' => $pricing['currency'],
             'valid_until' => $validUntil,
             'status' => Quotation::STATUS_ACCEPTED, // Fixed-price: auto-accepted
+            'accepted_at' => $acceptedAt,
             'created_by' => $booking->user_id,
             'version' => 1,
         ]);
 
-        // Link quotation to booking
+        // Link the quotation and freeze the accepted financial snapshot on the
+        // booking. Payment, receipts, refunds, ledger entries, and settlement
+        // must all use these values rather than recalculating them later.
         $booking->update([
             'quotation_id' => $quotation->id,
             'quotation_version' => $quotation->version,
+            'quotation_snapshot' => json_encode([
+                'reference_number' => $quotation->reference_number,
+                'government_fee' => $pricing['government_fee'],
+                'cafe_service_charge' => $pricing['cafe_service_charge'],
+                'additional_charges' => $pricing['additional_charges'],
+                'tax_amount' => $pricing['tax_amount'],
+                'discount_amount' => $pricing['discount_amount'],
+                'total_payable' => $pricing['total_payable'],
+                'currency' => $pricing['currency'],
+                'operator_earning_rule' => $operatorEarning['rule'],
+                'operator_earning_value' => $operatorEarning['value'],
+                'operator_earning_amount' => $operatorEarning['operator_earning'],
+                'company_share' => $operatorEarning['company_share'],
+                'accepted_at' => $acceptedAt->toIso8601String(),
+            ]),
+            'total_amount' => $pricing['total_payable'],
         ]);
 
         $this->audit->log(

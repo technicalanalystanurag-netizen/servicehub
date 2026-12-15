@@ -91,3 +91,146 @@ Last run: 2026-12-14 (Asia/Kolkata)
 
 Run the Playwright suite against a local server and review the settlement and
 refund screens in a browser. Command: `npx playwright test --config playwright.e2e.config.ts`.
+
+---
+
+## 2026-12-15 — Full lifecycle E2E now passing; four production bugs fixed
+
+### Results
+
+- Playwright full lifecycle (digital-cafe-lifecycle.spec.ts): **PASS** in 1.9m on the
+  isolated disposable QA runtime (fresh SQLite + storage/qa-e2e-<uuid>, random port).
+- Full PHP suite: **401 passed / 1405 assertions / 0 failures** (116s).
+
+### Production bugs found and fixed (all caught by the new E2E)
+
+1. operator/available.blade.php used @foreach with @empty (invalid Blade) —
+   the operator Available Tasks page 500'd for every operator. Fixed to
+   @forelse/@endforelse.
+2. admin/bookings/process-show.blade.php referenced route names without the
+   admin. prefix (bookings.process*), a leftover from the routes rename —
+   the admin processing page 500'd. Also rewrote the page: quotation create
+   form + Manage Quotation link, repaired 4 malformed </h3> closers, made the
+   orphan admin-notes textarea read-only.
+3. receipts/official.blade.php fetched QR codes from api.qrserver.com with
+   DomPDF isRemoteEnabled — receipt generation (inside payment confirmation)
+   blocked ~70s per remote fetch. QRs are now generated locally
+   (simplesoftwareio/simple-qrcode, SVG data-URI, pure PHP — no imagick
+   dependency) and isRemoteEnabled is off. Receipt generation: ~2.3s.
+4. operator/task.blade.php status/proof forms posted POST to PATCH-only
+   routes (operator.tasks.status, operator.tasks.proof) — both forms 405'd.
+   Added @method('PATCH') to both.
+
+### Robustness fixes in the E2E harness
+
+- migrations/2026_12_14_051929_update_refunds_status_enum: maps legacy
+  pending/completed refund statuses during the copy (CHECK constraint
+  failed on legacy rows); safe re-run via dropIfExists.
+- e2e-tests/support/run-disposable.mjs (new): boots serve.mjs on a random
+  free port with a disposable DB+storage, runs Playwright, cleans up. Windows
+  double-binds were previously possible on port 8021.
+- e2e-tests/support/serve.mjs: neutralises MAILTRAP_USERNAME/PASSWORD so the
+  QA isolation guard passes after the Mailtrap settings feature.
+- PaymentController::initiate (+ QA branch) now sends Connection: close:
+  php -S resets the keep-alive connection after this POST, which killed the
+  browser navigation to the checkout/qa-complete URL.
+- bookings/show.blade.php: fixed nested-{{ }} interpolation bug in the
+  payment QR data parameter.
+
+### Known remaining work
+
+- 6 stale public-facing Playwright specs fail on selector drift with the
+  current catalog/homepage UI (auth.spec, homepage.spec, navigation.spec,
+  public-booking.spec x3 — e.g. 'View service details' link no longer exists).
+  The lifecycle spec and PHP suite are green; these need a UI-grounded rewrite.
+- laravel/octane has open security advisories (composer audit) — upgrade pending.
+
+### Docker setup completed (2026-12-15, later)
+
+- Created the five missing referenced assets: docker/nginx/nginx.conf,
+  docker/nginx/conf.d/default.conf (+ shared proxy_params.inc),
+  docker/nginx/ssl/.gitkeep, docker/supervisor/supervisord.conf,
+  docker/mysql/init.sql, docker/entrypoint.sh (LF, wait-for-MySQL via PDO,
+  optional MIGRATE_ON_BOOT, storage:link, exec CMD).
+- Fixed Dockerfile production build: removed the Laravel Mix
+  public/mix-manifest.json COPY (this project uses Vite; the missing file
+  would have failed docker build).
+- Note: Docker is not installed on this workstation, so docker compose config
+  was validated by YAML parse (pass); a real build/run must happen on a host
+  with Docker.
+
+---
+
+## 2026-12-15 — "Apply Now" flow (EasyFormApply-style) implemented end to end
+
+### Customer journey delivered
+
+1. **Apply Now** on a catalogue card / service page opens
+   `/services/{slug}/apply` for a signed-in, verified customer.
+2. The **service-specific document checklist** is rendered from
+   `services.document_checklist` (one labelled upload slot per published
+   item, with a generic "Supporting Document" fallback). The customer also
+   fills **Full Legal Name**, **WhatsApp Number**, optional **Email**, a
+   **Describe Specific Work** box, an **Other Work** box and a
+   notification opt-in.
+3. Submitting the form creates the booking and redirects to
+   `/track?code=…`. Every uploaded document is stored **encrypted at rest**
+   on the `documents_encrypted` disk.
+4. The tracking page shows **Step 2: Payment (Demo QR)** — a locally
+   generated QR (no network dependency), a payment-screenshot upload and a
+   **Share Screenshot on WhatsApp** deep link that carries the tracking code,
+   service and amount.
+5. **Step 3: Submit to Admin Desk** moves the request into the desk queue
+   with `customer_submitted_at` set.
+6. The admin queue (`/admin/requests`) shows the work description, other
+   work, the uploaded documents, the payment screenshot and the opt-in, and
+   offers **Accept** and **Start Work & Notify User**.
+7. **Start Work** sets `status = in_progress`, `work_started_at` and
+   `estimated_completion_at`, and e-mails the customer
+   ("Your work has started … Estimated completion time …").
+8. The tracking page then reports **Work Started** and **Estimated
+   Completion**.
+
+### Files
+
+- `app/Http/Controllers/PublicServiceController.php` — apply/store, track,
+  `submitPaymentScreenshot`, `submitRequest`, demo QR, WhatsApp URL,
+  owner-or-signed-link guard (`canActOnBooking`).
+- `app/Services/PaymentScreenshotService.php` — encrypted payment evidence.
+- `app/Services/BookingNotificationService.php` — `sendWorkStarted()`.
+- `app/Http/Controllers/AdminWorkspaceController.php` — `requests()`,
+  `accept()`, `progress()`.
+- `app/Models/Service.php` — `documentChecklistItems()`.
+- `app/Models/Booking.php` — `work_description`, `other_work`,
+  `notification_opt_in`, `customer_submitted_at`.
+- Migration `2026_12_15_030000_add_apply_form_fields_to_bookings_table.php`.
+- Views: `bookings/apply`, `orders/track`, `admin/workspace/requests`,
+  `admin/bookings/process-show`, `bookings/show`.
+- Routes: `services.apply`, `services.apply.store`, `bookings.payment-screenshot`,
+  `orders.submit`.
+
+### Tests
+
+- `tests/Feature/ServiceApplyFlowTest.php` — 12 tests / 76 assertions
+  (checklist rendering and fallback, custom work persistence, tracking QR +
+  screenshot + WhatsApp, encrypted upload, unsigned-guest 403, signed-link
+  upload, final submit, unsigned-guest final-submit 403, admin queue detail,
+  admin booking detail, start-work e-mail + ETA).
+- `e2e-tests/apply-now-flow.spec.ts` — full browser journey on the disposable
+  QA runtime: catalogue → Apply Now → checklist uploads → payment screenshot →
+  submit to desk → admin queue → accept → start work → customer sees the ETA.
+
+### Fixes made while building it
+
+- `BookingObserver::created` no longer auto-quotes a manual-quote service
+  (it used to set a 0.00 price and distort the admin earnings totals).
+- `sendWorkStarted()` received the *previous* status explicitly, because
+  `getOriginal('status')` is re-synced after the save and reported the
+  already-updated status.
+- The admin request queue no longer 500s when the optional Meilisearch index
+  is unreachable: the search falls back to the database, and the disposable QA
+  runtime pins `SCOUT_DRIVER=collection` so it never depends on an external
+  search server.
+- `AdminWorkspaceTest::progress_requires_an_approved_request_and_syncs_assignments`
+  now creates a booking with a customer email, because starting the work
+  notifies the customer.

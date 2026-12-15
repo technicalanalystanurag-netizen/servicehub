@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Mail\AdminBookingNotification;
+use App\Mail\BookingCompletedMail;
 use App\Mail\BookingStatusUpdatedMail;
 use App\Models\Booking;
 use App\Models\NotificationLog;
@@ -192,9 +193,18 @@ class BookingNotificationService
 
     /**
      * Send status update email to the customer when booking status actually changes.
+     *
+     * `$idempotencyKey` makes the notification deliver-once: a replayed
+     * transition that resolves to the same key is reported as skipped instead
+     * of sending the customer a second email.
      */
-    public function sendCustomerStatusUpdate(Booking $booking, string $oldStatus, string $newStatus, string $note = ''): array
-    {
+    public function sendCustomerStatusUpdate(
+        Booking $booking,
+        string $oldStatus,
+        string $newStatus,
+        string $note = '',
+        ?string $idempotencyKey = null
+    ): array {
         $recipient = $booking->customer_email;
 
         if (empty($recipient)) {
@@ -205,8 +215,12 @@ class BookingNotificationService
             return ['status' => 'skipped', 'message' => 'Status unchanged.'];
         }
 
+        if ($idempotencyKey !== null && $this->notificationAlreadySent($booking, $idempotencyKey)) {
+            return ['status' => 'skipped', 'message' => 'Notification already sent.'];
+        }
+
         try {
-            MailConfigurator::apply();
+            $from = MailConfigurator::apply();
 
             $log = NotificationLog::create([
                 'booking_id' => $booking->id,
@@ -216,6 +230,7 @@ class BookingNotificationService
                 'event_type' => 'booking_status_updated',
                 'delivery_status' => 'pending',
                 'attempt_count' => 1,
+                'provider_reference' => $idempotencyKey,
             ]);
 
             MailConfigurator::mailer()->to($recipient)->send(
@@ -261,6 +276,19 @@ class BookingNotificationService
 
             return ['status' => 'failed', 'error' => $e->getMessage()];
         }
+    }
+
+    /**
+     * Determine whether a notification with this idempotency key was already
+     * recorded for the booking.
+     */
+    protected function notificationAlreadySent(Booking $booking, string $idempotencyKey): bool
+    {
+        return NotificationLog::query()
+            ->where('booking_id', $booking->id)
+            ->where('provider_reference', $idempotencyKey)
+            ->whereIn('delivery_status', ['pending', 'sent'])
+            ->exists();
     }
 
     /**
@@ -539,6 +567,138 @@ class BookingNotificationService
             }
 
             return ['status' => 'failed', 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Send "work started" email with estimated completion time.
+     */
+    public function sendWorkStarted(Booking $booking, ?string $oldStatus = null): array
+    {
+        $recipient = $booking->customer_email;
+
+        if (empty($recipient)) {
+            return ['status' => 'skipped', 'message' => 'No customer email.'];
+        }
+
+        try {
+            $from = MailConfigurator::apply();
+
+            $log = NotificationLog::create([
+                'booking_id' => $booking->id,
+                'order_id' => $booking->id,
+                'channel' => 'email',
+                'recipient' => $recipient,
+                'event_type' => 'booking_work_started',
+                'delivery_status' => 'pending',
+                'attempt_count' => 1,
+            ]);
+
+            $eta = $booking->estimated_completion_at?->format('d M Y, h:i A') ?? 'soon';
+            $serviceName = $booking->service?->name ?? 'your service';
+
+            MailConfigurator::mailer()->to($recipient)->send(new BookingStatusUpdatedMail(
+                $booking,
+                (string) ($oldStatus ?: $booking->getOriginal('status') ?: 'approved'),
+                'in_progress',
+                "Your work has started for {$serviceName}. Estimated completion time: {$eta}.",
+                $from['from_address'] ?? null,
+                $from['from_name'] ?? null,
+            ));
+
+            $log->update([
+                'delivery_status' => 'sent',
+                'sent_at' => now(),
+            ]);
+
+            return ['status' => 'sent', 'message' => 'Work started email sent.'];
+
+        } catch (\Throwable $e) {
+            Log::error('Failed to send work started email', [
+                'booking_id' => $booking->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            if (isset($log)) {
+                $log->update([
+                    'delivery_status' => 'failed',
+                    'error_details' => $e->getMessage(),
+                ]);
+            }
+
+            return ['status' => 'failed', 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Send the completion notice to the customer after the booking workflow
+     * has been committed.
+     *
+     * @return array{customer_email: array<string, mixed>}
+     */
+    public function sendBookingCompleted(Booking $booking, string $note = ''): array
+    {
+        $recipient = $booking->customer_email ?: $booking->user?->email;
+
+        if (empty($recipient)) {
+            return [
+                'customer_email' => ['status' => 'skipped', 'message' => 'No customer email.'],
+            ];
+        }
+
+        try {
+            $from = MailConfigurator::apply();
+
+            $log = NotificationLog::create([
+                'booking_id' => $booking->id,
+                'order_id' => $booking->id,
+                'channel' => 'email',
+                'recipient' => $recipient,
+                'event_type' => 'booking_completed',
+                'delivery_status' => 'pending',
+                'attempt_count' => 1,
+            ]);
+
+            MailConfigurator::mailer()->to($recipient)->send(new BookingCompletedMail(
+                $booking,
+                $recipient,
+                $note,
+                $from['from_address'] ?? null,
+                $from['from_name'] ?? null,
+            ));
+
+            $log->update([
+                'delivery_status' => 'sent',
+                'sent_at' => now(),
+            ]);
+
+            Log::info('Customer booking completion email sent', [
+                'booking_id' => $booking->id,
+                'tracking_code' => $booking->tracking_code,
+                'recipient' => $recipient,
+                'mailer' => MailConfigurator::mailerName(),
+            ]);
+
+            return [
+                'customer_email' => ['status' => 'sent', 'message' => 'Completion email sent.'],
+            ];
+        } catch (\Throwable $e) {
+            Log::error('Failed to send customer booking completion email', [
+                'booking_id' => $booking->id,
+                'tracking_code' => $booking->tracking_code,
+                'error' => $e->getMessage(),
+            ]);
+
+            if (isset($log)) {
+                $log->update([
+                    'delivery_status' => 'failed',
+                    'error_details' => $e->getMessage(),
+                ]);
+            }
+
+            return [
+                'customer_email' => ['status' => 'failed', 'error' => $e->getMessage()],
+            ];
         }
     }
 

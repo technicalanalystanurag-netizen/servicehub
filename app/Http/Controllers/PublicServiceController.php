@@ -6,13 +6,20 @@ use App\Events\ApplicationCreated;
 use App\Models\Booking;
 use App\Models\Service;
 use App\Models\ServiceCategory;
+use App\Repositories\ServiceRepository;
 use App\Services\BookingNotificationService;
 use App\Services\DocumentService;
+use App\Services\PaymentScreenshotService;
+use DomainException;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use OpenApi\Annotations as OA;
+use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 /**
  * @OA\Info(
@@ -56,7 +63,9 @@ class PublicServiceController extends Controller
 {
     public function __construct(
         protected DocumentService $documentService,
-        protected BookingNotificationService $notificationService
+        protected BookingNotificationService $notificationService,
+        protected PaymentScreenshotService $paymentScreenshotService,
+        protected ServiceRepository $serviceRepository
     ) {}
 
     /**
@@ -125,38 +134,21 @@ class PublicServiceController extends Controller
         $category = $filters['category'] ?? null;
         $search = $filters['q'] ?? null;
 
-        $categories = ServiceCategory::active()->get();
-        $services = Service::active()->with(['category', 'provider', 'images'])
-            ->when(isset($filters['min_price']), fn ($query) => $query
-                ->whereNotNull('cafe_charge_approved_at')
-                ->whereNotNull('cafe_service_charge')
-                ->where('cafe_service_charge', '>=', $filters['min_price']))
-            ->when(isset($filters['max_price']), fn ($query) => $query
-                ->whereNotNull('cafe_charge_approved_at')
-                ->whereNotNull('cafe_service_charge')
-                ->where('cafe_service_charge', '<=', $filters['max_price']));
-
-        if ($category) {
-            $categoryModel = $categories->firstWhere('slug', $category);
-            if ($categoryModel) {
-                $services->where('category_id', $categoryModel->id);
-            }
-        }
-
-        if ($search) {
-            $services->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('description', 'like', "%{$search}%")
-                    ->orWhere('hindi_name', 'like', "%{$search}%");
-            });
-        }
-
-        $services = $services->orderByDesc('is_featured')->orderBy('name')->paginate(12)->withQueryString();
+        $categories = $this->serviceRepository->categoriesWithCounts();
+        $services = $this->compilePublicCatalogue(
+            $this->serviceRepository->catalog(
+                $category,
+                $search,
+                $filters['min_price'] ?? null,
+                $filters['max_price'] ?? null,
+            )
+        );
         $selectedCategory = $category ? $categories->firstWhere('slug', $category) : null;
 
         return view('services.catalog', [
             'categories' => $categories,
             'services' => $services,
+            'totalServiceCount' => $this->serviceRepository->publicServiceCount(),
             'selectedCategory' => $selectedCategory,
             'search' => $search,
             'minPrice' => $filters['min_price'] ?? null,
@@ -168,12 +160,7 @@ class PublicServiceController extends Controller
     {
         abort_unless($category->is_active, 404);
 
-        $services = Service::active()
-            ->where('category_id', $category->id)
-            ->with(['category', 'images'])
-            ->orderByDesc('is_featured')
-            ->orderBy('name')
-            ->paginate(12);
+        $services = $this->compilePublicCatalogue($this->serviceRepository->servicesByCategory($category));
 
         return view('services.category', compact('category', 'services'));
     }
@@ -220,30 +207,39 @@ class PublicServiceController extends Controller
 
         $sort = request()->get('sort', 'featured');
 
-        $services = Service::active()
-            ->where('category_id', $category->id)
-            ->with(['category', 'images'])
-            ->when($sort === 'price_asc', fn ($q) => $q
-                ->whereNotNull('cafe_charge_approved_at')
-                ->whereNotNull('cafe_service_charge')
-                ->orderBy('cafe_service_charge', 'asc'))
-            ->when($sort === 'price_desc', fn ($q) => $q
-                ->whereNotNull('cafe_charge_approved_at')
-                ->whereNotNull('cafe_service_charge')
-                ->orderBy('cafe_service_charge', 'desc'))
-            ->when($sort === 'name_asc', fn ($q) => $q->orderBy('name', 'asc'))
-            ->when($sort === 'name_desc', fn ($q) => $q->orderBy('name', 'desc'))
-            ->when($sort === 'featured', fn ($q) => $q->orderByDesc('is_featured'))
-            ->orderBy('name')
-            ->paginate(16)->withQueryString();
+        $services = $this->compilePublicCatalogue($this->serviceRepository->servicesByCategory($category, $sort, 16));
 
-        $relatedCategories = ServiceCategory::active()
-            ->where('id', '!=', $category->id)
-            ->withCount(['services' => fn ($q) => $q->active()])
-            ->orderBy('sort_order')
-            ->get();
+        $relatedCategories = $this->serviceRepository->relatedCategories($category);
 
         return view('services.category-hub', compact('category', 'services', 'relatedCategories', 'sort'));
+    }
+
+    /**
+     * Compile the public catalogue.
+     *
+     * Records that cannot be published safely are skipped, and the reason for
+     * every skip is logged so an excluded service is never silently dropped.
+     */
+    private function compilePublicCatalogue(LengthAwarePaginator $services): LengthAwarePaginator
+    {
+        $services->setCollection(
+            $services->getCollection()->filter(function (Service $service): bool {
+                $reason = $service->catalogueSkipReason();
+
+                if ($reason === null) {
+                    return true;
+                }
+
+                Log::warning('Skipped service from the public catalogue: '.$reason, [
+                    'service_id' => $service->id,
+                    'reason' => $reason,
+                ]);
+
+                return false;
+            })->values()
+        );
+
+        return $services;
     }
 
     /**
@@ -274,9 +270,9 @@ class PublicServiceController extends Controller
      *     security={{"sanctum": {}, "api_key": {}}}
      * )
      */
-    public function show(Service $service): View
+    public function show(string $slug): View
     {
-        $service->load(['category', 'provider', 'images']);
+        $service = $this->serviceRepository->findPublicBySlug($slug);
         abort_unless($service->isPubliclyAvailable(), 404);
 
         return view('services.show', compact('service'));
@@ -326,7 +322,10 @@ class PublicServiceController extends Controller
 
         $service->load('category');
 
-        return view('bookings.apply', compact('service'));
+        return view('bookings.apply', [
+            'service' => $service,
+            'checklist' => $service->documentChecklistItems(),
+        ]);
     }
 
     /**
@@ -415,10 +414,15 @@ class PublicServiceController extends Controller
             'whatsapp_number' => ['required', 'string', 'max:20'],
             'customer_email' => ['nullable', 'email', 'max:255'],
             'customer_notes' => ['nullable', 'string', 'max:2000'],
+            'work_description' => ['nullable', 'string', 'max:2000'],
+            'other_work' => ['nullable', 'string', 'max:500'],
+            'notification_opt_in' => ['nullable', 'boolean'],
             'booking_date' => ['required', 'date', 'after_or_equal:today'],
             'booking_time' => ['required', 'date_format:H:i'],
             'documents' => ['nullable', 'array'],
             'documents.*' => ['file', 'max:25600', 'mimes:jpg,jpeg,png,pdf'], // 25MB
+            'additional_documents' => ['nullable', 'array'],
+            'additional_documents.*' => ['file', 'max:25600', 'mimes:jpg,jpeg,png,pdf'], // 25MB
         ]);
 
         $trackingCode = $this->generateTrackingCode();
@@ -428,7 +432,7 @@ class PublicServiceController extends Controller
             'user_id' => auth()->id(),
             'customer_name' => $validated['customer_name'],
             'whatsapp_number' => $validated['whatsapp_number'],
-            'customer_email' => $validated['customer_email'] ?? null,
+            'customer_email' => $validated['customer_email'] ?? $this->fallbackCustomerEmail(),
             'booking_date' => $validated['booking_date'],
             'booking_time' => $validated['booking_time'],
             'tracking_code' => $trackingCode,
@@ -436,34 +440,34 @@ class PublicServiceController extends Controller
             'total_amount' => $service->cafe_service_charge,
             'payment_method' => 'pending',
             'customer_notes' => $validated['customer_notes'] ?? null,
+            'work_description' => $validated['work_description'] ?? null,
+            'other_work' => $validated['other_work'] ?? null,
+            'notification_opt_in' => (bool) ($validated['notification_opt_in'] ?? false),
             'status' => 'pending',
             'payment_status' => 'pending_review',
         ]);
 
-        // Handle document uploads with encryption at rest
-        if ($request->hasFile('documents')) {
-            $documentTypes = ['aadhaar' => 'Aadhaar Card / ID Proof', 'photo' => 'Passport Size Photo', 'signature' => 'Candidate Signature', 'marksheet' => 'Marksheet / Certificate', 'other' => 'Other Document'];
+        // Handle document uploads with encryption at rest. Checklist uploads are
+        // keyed by their position in the service's published checklist so the
+        // stored document keeps the label the customer saw on the form.
+        $this->storeUploadedDocuments($booking, $service, $request->file('documents', []));
 
-            foreach ($documentTypes as $typeKey => $documentLabel) {
-                if (! $request->hasFile("documents.{$typeKey}")) {
-                    continue;
-                }
-
-                $file = $request->file("documents.{$typeKey}");
-
-                // Store with encryption at rest
-                $stored = $this->documentService->storeEncrypted($file, $booking->id, $typeKey);
-
-                $booking->documents()->create([
-                    'document_type' => $typeKey,
-                    'document_label' => $documentLabel,
-                    'file_path' => $stored['encrypted_path'], // Store encrypted path
-                    'original_name' => $stored['original_name'],
-                    'mime_type' => $stored['mime_type'],
-                    'file_size' => $stored['file_size'],
-                    'is_verified' => false,
-                ]);
+        foreach ($request->file('additional_documents', []) as $file) {
+            if (! $file) {
+                continue;
             }
+
+            $stored = $this->documentService->storeEncrypted($file, $booking->id, 'additional');
+
+            $booking->documents()->create([
+                'document_type' => 'additional',
+                'document_label' => 'Additional Document',
+                'file_path' => $stored['encrypted_path'],
+                'original_name' => $stored['original_name'],
+                'mime_type' => $stored['mime_type'],
+                'file_size' => $stored['file_size'],
+                'is_verified' => false,
+            ]);
         }
 
         // Fire event for admin notifications (after booking is saved in DB)
@@ -473,19 +477,255 @@ class PublicServiceController extends Controller
         $this->notificationService->notifyNewBooking($booking);
 
         return redirect()->route('orders.track', ['code' => $trackingCode])
-            ->with('success', 'Your Digital Cafe service request was received. No application has been filed with an official portal. Tracking code: '.$trackingCode);
+            ->with('success', 'Your service request was received. Tracking code: '.$trackingCode.'. Complete the payment step below to move your request forward.');
+    }
+
+    /**
+     * The address a booking notification is sent to.
+     *
+     * The application form only asks for an email because a customer may want
+     * to use a different one, but the signed-in customer always has a verified
+     * address. Falling back to it means a request can never be created without
+     * a notification target, which is what the "work started" e-mail needs.
+     */
+    private function fallbackCustomerEmail(): ?string
+    {
+        $email = auth()->user()?->email;
+
+        return is_string($email) && $email !== '' ? $email : null;
+    }
+
+    /**
+     * Persist the uploaded supporting documents against the booking.
+     *
+     * Checklist uploads arrive keyed by their position in the service's
+     * published checklist, so the stored document keeps the exact label the
+     * customer saw on the apply form. Legacy named slots are still accepted
+     * for links that were built before the checklist form existed.
+     *
+     * @param  array<int|string, mixed>  $uploads
+     */
+    protected function storeUploadedDocuments(Booking $booking, Service $service, array $uploads): void
+    {
+        $checklist = $service->documentChecklistItems();
+        $legacyLabels = [
+            'aadhaar' => 'Aadhaar Card / ID Proof',
+            'photo' => 'Passport Size Photo',
+            'signature' => 'Candidate Signature',
+            'marksheet' => 'Marksheet / Certificate',
+            'other' => 'Other Document',
+        ];
+
+        foreach ($uploads as $key => $file) {
+            if (! $file) {
+                continue;
+            }
+
+            $isChecklistItem = is_numeric($key) && isset($checklist[(int) $key]);
+
+            $label = $isChecklistItem
+                ? $checklist[(int) $key]['label']
+                : ($legacyLabels[$key] ?? 'Other Document');
+
+            $documentType = $isChecklistItem
+                ? 'checklist'
+                : (is_string($key) ? $key : 'other');
+
+            $stored = $this->documentService->storeEncrypted($file, $booking->id, $documentType);
+
+            $booking->documents()->create([
+                'document_type' => $documentType,
+                'document_label' => $label,
+                'file_path' => $stored['encrypted_path'],
+                'original_name' => $stored['original_name'],
+                'mime_type' => $stored['mime_type'],
+                'file_size' => $stored['file_size'],
+                'is_verified' => false,
+            ]);
+        }
     }
 
     public function track(Request $request): View
     {
         $code = $request->query('code');
         $booking = null;
+        $paymentQr = null;
+        $whatsappShareUrl = null;
+        $canUploadPaymentScreenshot = false;
+        $paymentScreenshotUrl = null;
+        $canSubmitRequest = false;
+        $canViewReplacementDocuments = false;
 
         if ($code) {
-            $booking = Booking::with(['service', 'documents', 'replacements', 'currentOperator'])->where('tracking_code', $code)->first();
+            $booking = Booking::with([
+                'service',
+                'documents',
+                'replacements',
+                'currentOperator',
+                'paymentScreenshotDocument',
+            ])->where('tracking_code', $code)->first();
+
+            if ($booking) {
+                $paymentQr = $this->generateDemoQr($booking);
+                $canUploadPaymentScreenshot = $this->isBookingOwner($booking)
+                    && $this->paymentScreenshotService->canUpload($booking);
+                $canSubmitRequest = $this->isBookingOwner($booking);
+                $paymentScreenshotUrl = $this->canViewPaymentScreenshot($booking)
+                    ? $booking->paymentScreenshotDocument?->url()
+                    : null;
+                $canViewReplacementDocuments = $this->canViewPaymentScreenshot($booking);
+                $whatsappShareUrl = $this->paymentScreenshotService->canUpload($booking)
+                    ? $this->buildWhatsAppShareUrl($booking)
+                    : null;
+            }
         }
 
-        return view('orders.track', compact('booking', 'code'));
+        return view('orders.track', compact(
+            'booking',
+            'code',
+            'paymentQr',
+            'whatsappShareUrl',
+            'canUploadPaymentScreenshot',
+            'canSubmitRequest',
+            'paymentScreenshotUrl',
+            'canViewReplacementDocuments'
+        ));
+    }
+
+    public function submitPaymentScreenshot(Request $request, Booking $booking): RedirectResponse
+    {
+        if (! $this->canSubmitPaymentScreenshot($request, $booking)) {
+            abort(403, 'A valid booking-owner session or signed tracking link is required.');
+        }
+
+        $request->validate([
+            'payment_screenshot' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+        ]);
+
+        try {
+            $this->paymentScreenshotService->store(
+                $booking,
+                $request->file('payment_screenshot')
+            );
+        } catch (DomainException $exception) {
+            return back()->with('error', $exception->getMessage());
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return back()->with('error', 'The payment screenshot could not be stored securely. Please try again.');
+        }
+
+        return redirect()->route('orders.track', ['code' => $booking->tracking_code])
+            ->with('success', 'Payment screenshot uploaded securely for admin review.');
+    }
+
+    /**
+     * Final customer-side submit: hand the completed request to the admin desk.
+     *
+     * The booking itself already exists (the admin can see it from the moment
+     * the form is sent); this marks the customer as having confirmed the
+     * request, including the payment screenshot, so the desk knows the ticket
+     * is ready to work on.
+     *
+     * Only the booking owner (or a holder of a short-lived signed tracking
+     * link) may confirm a request — the tracking code alone is not enough,
+     * otherwise anyone who guessed it could submit work on a customer's desk.
+     */
+    public function submitRequest(Request $request, Booking $booking): RedirectResponse
+    {
+        if (! $this->canActOnBooking($request, $booking)) {
+            abort(403, 'A valid booking-owner session or signed tracking link is required.');
+        }
+
+        $booking->update([
+            'customer_submitted_at' => $booking->customer_submitted_at ?: now(),
+        ]);
+
+        return redirect()->route('orders.track', ['code' => $booking->tracking_code])
+            ->with('success', 'Your request was submitted to the Digital Cafe desk. You will get an email as soon as work starts.');
+    }
+
+    protected function generateDemoQr(Booking $booking): ?string
+    {
+        $amount = number_format((float) ($booking->total_amount ?? 0), 2, '.', '');
+        $payload = 'upi://pay?pa=demo@upi&pn=Digital%20Cafe&am='.$amount.'&cu=INR&tn='.urlencode('ServiceHub '.$booking->tracking_code);
+
+        try {
+            $svg = QrCode::format('svg')->size(220)->margin(1)->generate($payload);
+
+            return 'data:image/svg+xml;base64,'.base64_encode($svg);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    protected function buildWhatsAppShareUrl(Booking $booking): ?string
+    {
+        if (app()->environment('qa')) {
+            return null;
+        }
+
+        $adminNumber = preg_replace('/\D+/', '', (string) config('services.whatsapp.admin_number'));
+
+        if ($adminNumber === '') {
+            return null;
+        }
+
+        $message = "Payment evidence for tracking code {$booking->tracking_code}\n"
+            .'Service: '.($booking->service?->name ?? 'Service')."\n"
+            .'Amount: Rs '.number_format((float) ($booking->total_amount ?? 0), 2)."\n"
+            .'Please attach the payment screenshot in this chat.'."\n"
+            .'Track: '.route('orders.track', ['code' => $booking->tracking_code]);
+
+        return 'https://wa.me/'.$adminNumber.'?text='.rawurlencode($message);
+    }
+
+    private function canSubmitPaymentScreenshot(Request $request, Booking $booking): bool
+    {
+        return $this->canActOnBooking($request, $booking);
+    }
+
+    /**
+     * Shared authorisation gate for customer actions on a tracked booking.
+     *
+     * Either the request comes from the authenticated booking owner, or it
+     * carries a valid short-lived signature issued by the desk.
+     */
+    private function canActOnBooking(Request $request, Booking $booking): bool
+    {
+        if ($this->isBookingOwner($booking)) {
+            return true;
+        }
+
+        return $request->hasValidSignature();
+    }
+
+    private function isBookingOwner(Booking $booking): bool
+    {
+        $user = auth()->user();
+
+        return $user !== null
+            && $booking->user_id !== null
+            && (int) $user->id === (int) $booking->user_id;
+    }
+
+    private function canViewPaymentScreenshot(Booking $booking): bool
+    {
+        if ($this->isBookingOwner($booking) || auth()->user()?->isAdmin()) {
+            return true;
+        }
+
+        if (session('operator_id') && $booking->operatorAssignments()
+            ->where('operator_id', session('operator_id'))
+            ->exists()) {
+            return true;
+        }
+
+        $provider = auth()->user('provider');
+
+        return $provider !== null
+            && $booking->provider_id !== null
+            && (int) $provider->id === (int) $booking->provider_id;
     }
 
     // Individual service pages (cafe-style)

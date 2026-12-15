@@ -32,7 +32,6 @@ return [
         'country' => 'India',
         'address' => env('BUSINESS_ADDRESS', ''), // set only after verification
         'phone' => env('BUSINESS_PHONE', ''),
-        'whatsapp' => env('BUSINESS_WHATSAPP', ''),
         'email' => env('BUSINESS_EMAIL', ''),
         'hours' => env('BUSINESS_HOURS', '8:00 AM – 10:00 PM (All 7 Days Open)'),
         'currency' => 'INR',

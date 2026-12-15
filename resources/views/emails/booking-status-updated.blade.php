@@ -35,6 +35,12 @@
                 <tr><th>Receipt Number</th><td>{{ $booking->receipt_number }}</td></tr>
                 <tr><th>Previous Status</th><td><span class="status">{{ str_replace('_', ' ', ucfirst($oldStatus)) }}</span></td></tr>
                 <tr><th>Current Status</th><td><span class="status">{{ str_replace('_', ' ', ucfirst($newStatus)) }}</span></td></tr>
+                @if(!empty($booking->estimated_completion_at))
+                    <tr><th>Estimated Completion</th><td>{{ $booking->estimated_completion_at->format('d M Y, h:i A') }}</td></tr>
+                @endif
+                @if(!empty($booking->work_started_at))
+                    <tr><th>Work Started</th><td>{{ $booking->work_started_at->format('d M Y, h:i A') }}</td></tr>
+                @endif
             </table>
 
             @if(!empty($note))

@@ -46,7 +46,7 @@ Route::get('/', function () {
 Route::get('/services', [PublicServiceController::class, 'index'])->name('services.catalog');
 Route::get('/services/categories/{category:slug}', [PublicServiceController::class, 'category'])->name('services.category');
 Route::get('/services/categories/{category:slug}/hub', [PublicServiceController::class, 'categoryHub'])->name('services.category-hub');
-Route::get('/services/{service:slug}', [PublicServiceController::class, 'show'])->name('services.show');
+Route::get('/services/{service}', [PublicServiceController::class, 'show'])->name('services.show');
 
 // Application forms and document uploads require a signed-in customer with a verified email.
 Route::middleware(['auth', 'verified'])->group(function () {
@@ -91,11 +91,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
 // Public order tracking
 Route::get('/track', [PublicServiceController::class, 'track'])->middleware('throttle:30,1')->name('orders.track');
+Route::post('/track/{booking:tracking_code}/payment-screenshot', [PublicServiceController::class, 'submitPaymentScreenshot'])
+    ->name('bookings.payment-screenshot')
+    ->middleware('throttle:10,1');
+Route::post('/track/{booking:tracking_code}/submit', [PublicServiceController::class, 'submitRequest'])
+    ->name('orders.submit')
+    ->middleware('throttle:10,1');
 
 // Payment routes
 Route::middleware('auth')->group(function () {
     Route::post('/bookings/{booking}/payment/initiate', [PaymentController::class, 'initiate'])->name('bookings.payment.initiate');
     Route::get('/bookings/{booking}/payment/return', [PaymentController::class, 'return'])->name('bookings.payment.return');
+    Route::get('/bookings/{booking}/payment/qa-complete', [PaymentController::class, 'qaComplete'])->name('bookings.payment.qa-complete');
 });
 
 Route::post('/payment/webhook', [PaymentController::class, 'webhook'])
@@ -141,6 +148,7 @@ Route::middleware('admin')->group(function () {
     // Admin approves/processes/rejects refund
     Route::patch('/admin/refunds/{refund}/approve', [RefundController::class, 'approve'])->name('admin.refunds.approve');
     Route::patch('/admin/refunds/{refund}/process', [RefundController::class, 'process'])->name('admin.refunds.process');
+    Route::patch('/admin/refunds/{refund}/reconcile', [RefundController::class, 'reconcile'])->name('admin.refunds.reconcile');
     Route::patch('/admin/refunds/{refund}/reject', [RefundController::class, 'reject'])->name('admin.refunds.reject');
     Route::get('/admin/refunds/{refund}', [RefundController::class, 'show'])->name('admin.refunds.show');
 
@@ -272,6 +280,14 @@ Route::middleware('auth')->group(function () {
         Route::delete('/services/{service}/images/{image}', [ServiceController::class, 'destroyImage'])->name('services.images.destroy');
         Route::patch('/services/{service}/images/reorder', [ServiceController::class, 'reorderImages'])->name('services.images.reorder');
         Route::get('/bookings', [BookingController::class, 'adminIndex'])->name('bookings.index');
+
+        // Keep the static processing route above the dynamic booking route.
+        // Otherwise /bookings/process is captured as a booking ID.
+        Route::get('/bookings/process', [BookingController::class, 'adminProcess'])->name('bookings.process');
+        Route::get('/bookings/{booking}/process', [BookingController::class, 'processShow'])->name('bookings.process.show');
+        Route::patch('/bookings/{booking}/process', [BookingController::class, 'processUpdate'])->name('bookings.process.update');
+        Route::patch('/bookings/{booking}/complete', [BookingController::class, 'processComplete'])->name('bookings.process.complete');
+
         Route::get('/bookings/{booking}', [BookingController::class, 'adminShow'])->name('bookings.show');
         Route::patch('/bookings/{booking}/status', [BookingController::class, 'updateStatus'])->name('bookings.update-status');
         Route::patch('/bookings/{booking}/payment', [BookingController::class, 'reviewPayment'])->name('bookings.review-payment');

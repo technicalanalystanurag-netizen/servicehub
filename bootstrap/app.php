@@ -6,6 +6,7 @@ use App\Http\Middleware\AdminMiddleware;
 use App\Http\Middleware\EnsureEmailIsVerified;
 use App\Http\Middleware\LocalizationMiddleware;
 use App\Http\Middleware\OperatorMiddleware;
+use App\Http\Middleware\QaRuntimeIdentity;
 use App\Http\Middleware\RateLimitPublicEndpoints;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -43,6 +44,13 @@ $application = Application::configure(basePath: dirname(__DIR__))
         // Apply localization middleware to all web routes
         $middleware->web(append: [
             LocalizationMiddleware::class,
+        ]);
+
+        // The disposable E2E runner uses this QA-only response marker to prove
+        // that it is driving the server process it started, not another local
+        // application that happened to claim the same port.
+        $middleware->web(append: [
+            QaRuntimeIdentity::class,
         ]);
 
         // Cashfree signs every webhook; CSRF tokens cannot be sent by the gateway.

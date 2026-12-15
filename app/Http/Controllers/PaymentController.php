@@ -10,7 +10,10 @@ use App\Models\PaymentTransaction;
 use App\Models\Quotation;
 use App\Services\AuditLogger;
 use App\Services\CashfreeService;
+use App\Services\PaymentTransitionService;
 use App\Services\ReceiptService;
+use App\Services\RefundService;
+use App\Support\QaEnvironment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,10 +25,38 @@ class PaymentController extends Controller
 {
     public const AMOUNT_TOLERANCE = 0.009;
 
+    /**
+     * Payment states that a late gateway failure or expiry event may never
+     * downgrade. Settled, refunded, failed, expired and unresolved bookings
+     * are terminal for those events: the money outcome is already decided.
+     */
+    protected const TERMINAL_PAYMENT_STATUSES = [
+        Booking::PAYMENT_STATUS_PAID,
+        Booking::PAYMENT_STATUS_PARTIALLY_REFUNDED,
+        Booking::PAYMENT_STATUS_REFUNDED,
+        Booking::PAYMENT_STATUS_RECONCILIATION_REQUIRED,
+        Booking::PAYMENT_STATUS_FAILED,
+        Booking::PAYMENT_STATUS_EXPIRED,
+    ];
+
+    /**
+     * The browser navigates straight from the payment-initiation response to
+     * the gateway/QA checkout. PHP's built-in web server (used by the QA/E2E
+     * runtime) resets reused keep-alive connections after this POST, which
+     * kills that navigation, so the client is told to close the connection
+     * after the response. Behind a real web server this header is harmless.
+     */
+    protected function withConnectionClose(JsonResponse $response): JsonResponse
+    {
+        return $response->header('Connection', 'close');
+    }
+
     public function __construct(
         protected CashfreeService $cashfreeService,
         protected ReceiptService $receiptService,
-        protected AuditLogger $audit
+        protected AuditLogger $audit,
+        protected RefundService $refundService,
+        protected PaymentTransitionService $paymentTransitionService
     ) {}
 
     /**
@@ -42,6 +73,12 @@ class PaymentController extends Controller
             return response()->json(['error' => 'Payment already completed'], 400);
         }
 
+        if ($booking->payment_status === PaymentTransitionService::STATUS_RECONCILIATION_REQUIRED) {
+            return response()->json([
+                'error' => 'This payment requires administrator reconciliation before it can be retried.',
+            ], 409);
+        }
+
         // Require an accepted quotation before payment can be initiated.
         $quotation = $booking->quotation;
         if (! $quotation || ! $quotation->isAccepted()) {
@@ -50,8 +87,25 @@ class PaymentController extends Controller
             ], 400);
         }
 
-        // Validate amount from accepted quotation (immutable)
-        $amount = (float) $quotation->total_payable;
+        // The accepted booking snapshot is the immutable payment contract. A
+        // divergent booking total or accepted quotation must never be silently
+        // charged.
+        $pricing = $this->bookingPricingSnapshot($booking, $quotation);
+        $snapshotMismatches = array_merge(
+            $this->bookingSnapshotMismatches($booking),
+            $this->acceptedQuotationMismatches($booking, $quotation)
+        );
+
+        if ($snapshotMismatches !== []) {
+            $reason = 'Payment initiation blocked because the accepted pricing snapshot diverged: '.implode(', ', $snapshotMismatches).'.';
+            $this->markPaymentReconciliation($booking, $reason);
+
+            return response()->json([
+                'error' => 'This booking requires administrator reconciliation before payment can be initiated.',
+            ], 409);
+        }
+
+        $amount = (float) $pricing['total_payable'];
 
         // Handle zero-amount payments (fixed-price services with no charge)
         if ($amount <= 0) {
@@ -70,6 +124,13 @@ class PaymentController extends Controller
             ], 400);
         }
 
+        // QA/E2E: simulate the hosted checkout without contacting Cashfree.
+        // The production bookkeeping path (transaction, ledger, receipt) is
+        // preserved; only the external gateway redirect is replaced.
+        if (app()->environment('qa')) {
+            return $this->initiateQaPayment($booking, $quotation, $amount);
+        }
+
         // Create Cashfree order
         $orderData = [
             'order_id' => $booking->tracking_code,
@@ -86,12 +147,12 @@ class PaymentController extends Controller
         ];
 
         try {
-            // Create the gateway order and the local payment record atomically.
-            // DB::transaction rolls back for both exceptions and PHP errors, so a
-            // failure can never leave the connection inside a stale transaction.
-            [$cashfreeOrder, $paymentTransaction] = DB::transaction(function () use ($booking, $quotation, $amount, $orderData): array {
-                $cashfreeOrder = $this->cashfreeService->createOrder($orderData);
+            // Create the gateway order before the database transaction. The
+            // network call stays outside the transaction, while failures still
+            // use the public JSON error contract.
+            $cashfreeOrder = $this->cashfreeService->createOrder($orderData);
 
+            [$paymentTransactionId] = DB::transaction(function () use ($booking, $quotation, $amount, $cashfreeOrder): array {
                 // Create payment transaction record linked to quotation
                 $idempotencyKey = (new PaymentTransaction)->generateIdempotencyKey();
                 $paymentTransaction = PaymentTransaction::create([
@@ -116,7 +177,7 @@ class PaymentController extends Controller
 
                 $this->recordBookingStatusHistory($booking, 'payment_pending', 'payment_pending', 'system', null, 'System', 'Payment initiated for quotation '.$quotation->reference_number);
 
-                return [$cashfreeOrder, $paymentTransaction];
+                return [$paymentTransaction->id];
             });
 
             // The browser opens the Cashfree hosted checkout with this session id.
@@ -124,15 +185,15 @@ class PaymentController extends Controller
                 'payment_session_id' => $cashfreeOrder['payment_session_id'],
             ]);
 
-            return response()->json([
+            return $this->withConnectionClose(response()->json([
                 'success' => true,
                 'payment_link' => $paymentResult['payment_link'] ?? null,
                 'payment_session_id' => $cashfreeOrder['payment_session_id'],
                 'cashfree_mode' => config('services.cashfree.environment') === 'production' ? 'production' : 'sandbox',
                 'cf_order_id' => $cashfreeOrder['cf_order_id'],
-                'payment_transaction_id' => $paymentTransaction->id,
+                'payment_transaction_id' => $paymentTransactionId,
                 'message' => 'Payment initiated. Redirecting to payment gateway...',
-            ]);
+            ]));
 
         } catch (\Throwable $e) {
             Log::error('Payment initiation failed', [
@@ -148,6 +209,96 @@ class PaymentController extends Controller
     }
 
     /**
+     * QA-only payment initiation: creates the same pending transaction and
+     * booking state as Cashfree, but redirects to a local completion route.
+     */
+    protected function initiateQaPayment(Booking $booking, Quotation $quotation, float $amount): JsonResponse
+    {
+        QaEnvironment::assertIsolated();
+
+        [$paymentTransactionId] = DB::transaction(function () use ($booking, $quotation, $amount): array {
+            $gatewayOrderId = 'qa_order_'.Str::lower(Str::random(16));
+
+            $paymentTransaction = PaymentTransaction::create([
+                'booking_id' => $booking->id,
+                'quotation_id' => $quotation->id,
+                'customer_id' => $booking->user_id,
+                'gateway_order_id' => $gatewayOrderId,
+                'amount' => $amount,
+                'currency' => 'INR',
+                'status' => PaymentTransaction::STATUS_PENDING,
+                'idempotency_key' => (new PaymentTransaction)->generateIdempotencyKey(),
+            ]);
+
+            $booking->update([
+                'cashfree_order_id' => $gatewayOrderId,
+                'payment_session_id' => 'qa_session_'.$gatewayOrderId,
+                'payment_status' => 'pending',
+            ]);
+
+            $this->recordBookingStatusHistory(
+                $booking,
+                'payment_pending',
+                'payment_pending',
+                'system',
+                null,
+                'System',
+                'QA simulated payment initiated for quotation '.$quotation->reference_number
+            );
+
+            return [$paymentTransaction->id];
+        });
+
+        return $this->withConnectionClose(response()->json([
+            'success' => true,
+            'payment_link' => route('bookings.payment.qa-complete', ['booking' => $booking]),
+            'payment_session_id' => $booking->payment_session_id,
+            'cashfree_mode' => 'qa',
+            'cf_order_id' => $booking->cashfree_order_id,
+            'payment_transaction_id' => $paymentTransactionId,
+            'message' => 'QA payment initiated. Redirecting to simulated checkout...',
+        ]));
+    }
+
+    /**
+     * QA-only checkout completion. Reuses the production markBookingPaid path
+     * so ledger entries and receipts are still created.
+     */
+    public function qaComplete(Request $request, Booking $booking): RedirectResponse
+    {
+        QaEnvironment::assertIsolated();
+
+        abort_unless($this->authorizePaymentAccess($booking), 403);
+
+        if ($booking->payment_status === Booking::PAYMENT_STATUS_PAID) {
+            return redirect()->route('orders.track', ['code' => $booking->tracking_code])
+                ->with('info', 'Payment was already completed.');
+        }
+
+        $pending = PaymentTransaction::where('booking_id', $booking->id)
+            ->where('status', PaymentTransaction::STATUS_PENDING)
+            ->orderByDesc('id')
+            ->first();
+
+        if (! $pending) {
+            return redirect()->route('orders.track', ['code' => $booking->tracking_code])
+                ->with('error', 'No pending QA payment found for this booking.');
+        }
+
+        $this->markBookingPaid(
+            $booking,
+            'qa_payment_'.$pending->id,
+            (string) $pending->gateway_order_id,
+            (float) $pending->amount,
+            (string) $pending->currency
+        );
+
+        return redirect()->route('orders.track', ['code' => $booking->tracking_code])
+            ->with('success', 'Payment successful! Your receipt has been generated.')
+            ->with('whatsapp_url', $this->generateWhatsAppUrl($booking->fresh()));
+    }
+
+    /**
      * Handle return from the Cashfree payment page.
      *
      * The query string is user-controlled, so it is never trusted for payment
@@ -155,22 +306,27 @@ class PaymentController extends Controller
      * confirmed server-to-server. The webhook remains the primary source of
      * truth for state transitions.
      */
-    public function return(Request $request): RedirectResponse
+    public function return(Request $request, Booking $booking): RedirectResponse
     {
-        $orderId = $request->query('order_id');
-        $paymentId = $request->query('payment_id');
-
-        $booking = $orderId
-            ? Booking::where('cashfree_order_id', $orderId)->first()
-            : null;
-
-        if (! $booking) {
-            return redirect()->route('orders.track', ['code' => $orderId])
-                ->with('error', 'Booking not found for this payment');
+        if (! $this->authorizePaymentAccess($booking)) {
+            abort(403);
         }
 
-        if ($booking->payment_status !== 'paid' && $paymentId) {
-            $this->reconcilePaymentStatus($booking, (string) $paymentId);
+        $orderId = trim((string) $request->query('order_id', ''));
+        $paymentId = trim((string) $request->query('payment_id', ''));
+
+        if ($orderId === '' || ! $booking->cashfree_order_id || $orderId !== $booking->cashfree_order_id) {
+            $this->markPaymentReconciliation(
+                $booking,
+                'Cashfree return order id did not match the booking payment order.'
+            );
+
+            return redirect()->route('orders.track', ['code' => $booking->tracking_code])
+                ->with('error', 'Payment could not be verified. Support will review this booking.');
+        }
+
+        if ($booking->payment_status !== 'paid' && $paymentId !== '') {
+            $this->reconcilePaymentStatus($booking, $paymentId);
             $booking->refresh();
         }
 
@@ -178,6 +334,11 @@ class PaymentController extends Controller
             return redirect()->route('orders.track', ['code' => $booking->tracking_code])
                 ->with('success', 'Payment successful! Your receipt has been generated.')
                 ->with('whatsapp_url', $this->generateWhatsAppUrl($booking));
+        }
+
+        if ($booking->payment_status === PaymentTransitionService::STATUS_RECONCILIATION_REQUIRED) {
+            return redirect()->route('orders.track', ['code' => $booking->tracking_code])
+                ->with('error', 'Payment could not be verified. Support will review this booking.');
         }
 
         if (in_array($booking->payment_status, ['failed', 'expired'], true)) {
@@ -227,6 +388,9 @@ class PaymentController extends Controller
                     break;
                 case 'PAYMENT_FAILED':
                     $this->handlePaymentFailed($eventData);
+                    break;
+                case 'REFUND_STATUS':
+                    $this->handleRefundStatus($eventData);
                     break;
                 case 'REFUND_SUCCESS':
                     $this->handleRefundSuccess($eventData);
@@ -280,16 +444,34 @@ class PaymentController extends Controller
         $booking = Booking::where('cashfree_order_id', $orderId)->first();
 
         if (! $booking) {
-            Log::warning('Cashfree webhook: Booking not found for order', ['order_id' => $orderId]);
+            // The booking may already point at a newer gateway order while the
+            // captured money belongs to an older one. The transaction table
+            // still records the association, so the money is accounted for
+            // instead of being silently dropped.
+            $orphanedTransaction = PaymentTransaction::where('gateway_order_id', $orderId)
+                ->orderByDesc('id')
+                ->first();
 
-            return;
-        }
+            $orphanedBooking = $orphanedTransaction?->booking;
 
-        // Retries and duplicate deliveries must not re-run side effects.
-        if ($booking->payment_status === 'paid') {
-            Log::info('Cashfree webhook: PAYMENT_SUCCESS already processed', [
-                'booking_id' => $booking->id,
-                'tracking_code' => $booking->tracking_code,
+            if ($orphanedBooking) {
+                $this->markPaymentReconciliation(
+                    $orphanedBooking,
+                    'Cashfree reported a successful payment for gateway order '.$orderId
+                    .', which is no longer the order linked to this booking.'
+                );
+
+                Log::warning('Cashfree webhook: paid order no longer linked to the booking', [
+                    'order_id' => $orderId,
+                    'booking_id' => $orphanedBooking->id,
+                    'tracking_code' => $orphanedBooking->tracking_code,
+                ]);
+
+                return;
+            }
+
+            Log::error('Cashfree webhook: no booking or transaction matches the paid order', [
+                'order_id' => $orderId,
             ]);
 
             return;
@@ -298,24 +480,21 @@ class PaymentController extends Controller
         $amount = $this->webhookAmount($eventData);
         $currency = $this->webhookCurrency($eventData);
 
-        if (! $this->amountMatchesBooking($booking, $amount, $currency)) {
-            Log::warning('Cashfree webhook: PAYMENT_SUCCESS amount/currency mismatch', [
+        $markedPaid = $this->markBookingPaid(
+            $booking,
+            $paymentId,
+            $orderId,
+            $amount,
+            $currency
+        );
+
+        if ($markedPaid) {
+            Log::info('Payment success processed via webhook', [
                 'booking_id' => $booking->id,
-                'expected_amount' => $booking->total_amount,
-                'received_amount' => $amount,
-                'received_currency' => $currency,
+                'tracking_code' => $booking->tracking_code,
+                'payment_id' => $paymentId,
             ]);
-
-            return;
         }
-
-        $this->markBookingPaid($booking, $paymentId);
-
-        Log::info('Payment success processed via webhook', [
-            'booking_id' => $booking->id,
-            'tracking_code' => $booking->tracking_code,
-            'payment_id' => $paymentId,
-        ]);
     }
 
     /**
@@ -331,19 +510,53 @@ class PaymentController extends Controller
 
         $booking = Booking::where('cashfree_order_id', $orderId)->first();
 
-        // Never downgrade a settled booking, and ignore duplicate failures.
-        if (! $booking || $booking->payment_status === 'paid' || $booking->payment_status === 'failed') {
+        if (! $booking) {
             return;
         }
 
-        // Payment state lives in payment_status; the booking workflow status
-        // must never receive gateway values like 'payment_failed'.
-        $booking->update(['payment_status' => 'failed']);
+        $paymentId = $this->webhookPaymentId($eventData);
 
-        $this->recordBookingStatusHistory(
-            $booking, 'payment_pending', 'payment_failed', 'system', null, 'System',
-            'Payment failed for booking '.$booking->tracking_code
-        );
+        $applied = DB::transaction(function () use ($booking, $orderId, $paymentId): bool {
+            $lockedBooking = Booking::whereKey($booking->id)->lockForUpdate()->first();
+
+            // Never downgrade a settled, refunded or unresolved booking, and
+            // ignore duplicate failures. An ignored event must not leave a
+            // history or audit trail behind.
+            if (! $lockedBooking || in_array($lockedBooking->payment_status, self::TERMINAL_PAYMENT_STATUSES, true)) {
+                return false;
+            }
+
+            try {
+                $this->paymentTransitionService->transition(
+                    $lockedBooking,
+                    PaymentTransitionService::STATUS_FAILED,
+                    null,
+                    'Cashfree reported a failed payment for order '.$orderId.'.'
+                );
+            } catch (\InvalidArgumentException $exception) {
+                Log::info('Cashfree payment failure ignored', [
+                    'booking_id' => $lockedBooking->id,
+                    'payment_status' => $lockedBooking->payment_status,
+                    'reason' => $exception->getMessage(),
+                ]);
+
+                return false;
+            }
+
+            // The matching pending transaction is now definitively failed.
+            $this->markPendingTransactionTerminal(
+                $lockedBooking,
+                $orderId,
+                $paymentId,
+                PaymentTransaction::STATUS_FAILED
+            );
+
+            return true;
+        });
+
+        if (! $applied) {
+            return;
+        }
 
         Log::info('Payment failed processed via webhook', [
             'booking_id' => $booking->id,
@@ -352,12 +565,36 @@ class PaymentController extends Controller
     }
 
     /**
+     * Handle Cashfree's unified refund-status webhook.
+     */
+    protected function handleRefundStatus(object $eventData): void
+    {
+        $data = $eventData->data ?? null;
+
+        if (! is_object($data)) {
+            Log::warning('Cashfree webhook: REFUND_STATUS missing data');
+
+            return;
+        }
+
+        // Cashfree nests the refund entity under data.refund.
+        $refund = $data->refund ?? $data;
+
+        if (! is_object($refund)) {
+            Log::warning('Cashfree webhook: REFUND_STATUS missing refund data');
+
+            return;
+        }
+
+        $this->refundService->reconcileRefundWebhook(json_decode(json_encode($refund), true) ?: []);
+    }
+
+    /**
      * Handle refund success webhook
      */
     protected function handleRefundSuccess(object $eventData): void
     {
-        // Implement refund handling if needed
-        Log::info('Refund success webhook received', ['data' => $eventData]);
+        $this->applyRefundWebhookEvent($eventData, 'success');
     }
 
     /**
@@ -365,7 +602,37 @@ class PaymentController extends Controller
      */
     protected function handleRefundFailed(object $eventData): void
     {
-        Log::info('Refund failed webhook received', ['data' => $eventData]);
+        $this->applyRefundWebhookEvent($eventData, 'failed');
+    }
+
+    /**
+     * Apply a signed refund event that does not repeat the refund status in
+     * its payload. The refund evidence is still validated against the local
+     * refund before the outcome is applied.
+     */
+    protected function applyRefundWebhookEvent(object $eventData, string $outcome): void
+    {
+        $data = $eventData->data ?? null;
+
+        if (! is_object($data)) {
+            Log::warning('Cashfree webhook: refund event missing data', ['outcome' => $outcome]);
+
+            return;
+        }
+
+        // Cashfree nests the refund entity under data.refund.
+        $refund = $data->refund ?? $data;
+
+        if (! is_object($refund)) {
+            Log::warning('Cashfree webhook: refund event missing refund data', ['outcome' => $outcome]);
+
+            return;
+        }
+
+        $this->refundService->reconcileRefundWebhook(
+            json_decode(json_encode($refund), true) ?: [],
+            $outcome
+        );
     }
 
     /**
@@ -381,17 +648,85 @@ class PaymentController extends Controller
 
         $booking = Booking::where('cashfree_order_id', $orderId)->first();
 
-        if (! $booking || $booking->payment_status === 'paid' || $booking->payment_status === 'expired') {
+        if (! $booking) {
             return;
         }
 
-        // Keep the workflow status valid; only payment_status reflects expiry.
-        $booking->update(['payment_status' => 'expired']);
+        $paymentId = $this->webhookPaymentId($eventData);
+
+        $applied = DB::transaction(function () use ($booking, $orderId, $paymentId): bool {
+            $lockedBooking = Booking::whereKey($booking->id)->lockForUpdate()->first();
+
+            // Expiry is a terminal gateway outcome. It may only be applied to a
+            // booking that is still awaiting a payment result, and an ignored
+            // event must not leave a history or audit trail behind.
+            if (! $lockedBooking || in_array($lockedBooking->payment_status, self::TERMINAL_PAYMENT_STATUSES, true)) {
+                return false;
+            }
+
+            // Keep the workflow status valid; only payment_status reflects
+            // expiry. The transition service is the single owner of the
+            // payment status vocabulary.
+            try {
+                $this->paymentTransitionService->transition(
+                    $lockedBooking,
+                    PaymentTransitionService::STATUS_EXPIRED,
+                    null,
+                    'Cashfree order '.$orderId.' expired before the payment completed.'
+                );
+            } catch (\InvalidArgumentException $exception) {
+                Log::info('Cashfree order expiry ignored', [
+                    'booking_id' => $lockedBooking->id,
+                    'payment_status' => $lockedBooking->payment_status,
+                    'reason' => $exception->getMessage(),
+                ]);
+
+                return false;
+            }
+
+            $this->markPendingTransactionTerminal(
+                $lockedBooking,
+                $orderId,
+                $paymentId,
+                PaymentTransaction::STATUS_EXPIRED
+            );
+
+            return true;
+        });
+
+        if (! $applied) {
+            return;
+        }
 
         Log::info('Order expired processed via webhook', [
             'booking_id' => $booking->id,
             'tracking_code' => $booking->tracking_code,
         ]);
+    }
+
+    /**
+     * Mark the pending transaction that belongs to this booking and gateway
+     * order as failed or expired. Transactions that already settled are never
+     * rewritten: a late gateway event cannot undo a confirmed payment.
+     */
+    protected function markPendingTransactionTerminal(
+        Booking $booking,
+        string $gatewayOrderId,
+        ?string $gatewayPaymentId,
+        string $status
+    ): void {
+        $query = PaymentTransaction::where('booking_id', $booking->id)
+            ->where('gateway_order_id', $gatewayOrderId)
+            ->where('status', PaymentTransaction::STATUS_PENDING);
+
+        if ($gatewayPaymentId !== null && $gatewayPaymentId !== '') {
+            $query->where(function ($builder) use ($gatewayPaymentId): void {
+                $builder->whereNull('gateway_payment_id')
+                    ->orWhere('gateway_payment_id', $gatewayPaymentId);
+            });
+        }
+
+        $query->update(['status' => $status]);
     }
 
     /**
@@ -501,50 +836,79 @@ class PaymentController extends Controller
             return;
         }
 
-        if (! $this->amountMatchesBooking($booking, $status['payment_amount'] ?? null, null)) {
-            Log::warning('Cashfree return: payment amount mismatch', [
-                'booking_id' => $booking->id,
-                'expected_amount' => $booking->total_amount,
-                'received_amount' => $status['payment_amount'] ?? null,
-            ]);
-
-            return;
-        }
-
-        $this->markBookingPaid($booking, (string) ($status['payment_id'] ?? $paymentId));
+        $this->markBookingPaid(
+            $booking,
+            (string) ($status['payment_id'] ?? $paymentId),
+            (string) ($status['order_id'] ?? $booking->cashfree_order_id),
+            $status['payment_amount'] ?? null,
+            isset($status['payment_currency']) ? (string) $status['payment_currency'] : null
+        );
     }
 
     /**
      * Mark a booking paid exactly once and ensure its receipt exists.
      */
-    protected function markBookingPaid(Booking $booking, ?string $paymentId): void
-    {
-        DB::transaction(function () use ($booking, $paymentId): void {
+    protected function markBookingPaid(
+        Booking $booking,
+        ?string $paymentId,
+        ?string $gatewayOrderId = null,
+        mixed $gatewayAmount = null,
+        ?string $gatewayCurrency = null
+    ): bool {
+        return DB::transaction(function () use ($booking, $paymentId, $gatewayOrderId, $gatewayAmount, $gatewayCurrency): bool {
             $lockedBooking = Booking::whereKey($booking->id)->lockForUpdate()->first();
 
-            if (! $lockedBooking || $lockedBooking->payment_status === 'paid') {
-                return;
+            if (! $lockedBooking) {
+                return false;
             }
 
-            $quotation = $lockedBooking->quotation;
+            // A reconciliation state is intentionally sticky. A later gateway
+            // event must not silently clear an unresolved mismatch or replay
+            // paid-side effects without an explicit operator resolution.
+            if ($lockedBooking->payment_status === Booking::PAYMENT_STATUS_RECONCILIATION_REQUIRED) {
+                Log::warning('Payment success ignored while reconciliation is required', [
+                    'booking_id' => $lockedBooking->id,
+                    'tracking_code' => $lockedBooking->tracking_code,
+                    'gateway_order_id' => $gatewayOrderId,
+                    'gateway_payment_id' => $paymentId,
+                ]);
+
+                return false;
+            }
+
+            $mismatches = $this->paymentEvidenceMismatches(
+                $lockedBooking,
+                $paymentId,
+                $gatewayOrderId,
+                $gatewayAmount,
+                $gatewayCurrency
+            );
+
+            if ($mismatches !== []) {
+                $this->markPaymentReconciliationLocked(
+                    $lockedBooking,
+                    'Payment evidence mismatch: '.implode(', ', $mismatches).'.'
+                );
+
+                return false;
+            }
+
+            if ($lockedBooking->payment_status === Booking::PAYMENT_STATUS_PAID) {
+                return true;
+            }
+
+            $pricing = $this->bookingPricingSnapshot($lockedBooking, $lockedBooking->quotation);
 
             $lockedBooking->update([
-                'payment_status' => 'paid',
+                'payment_status' => Booking::PAYMENT_STATUS_PAID,
                 'payment_id' => $paymentId,
                 'paid_at' => now(),
                 'payment_confirmed_at' => now(),
             ]);
 
-            // Update payment transaction. The pending transaction is created before
-            // the gateway returns a payment id, so match on the payment id first and
-            // fall back to the latest pending transaction for this booking.
-            $txn = PaymentTransaction::where('booking_id', $lockedBooking->id)
-                ->where('gateway_payment_id', $paymentId)
-                ->first()
-                ?? PaymentTransaction::where('booking_id', $lockedBooking->id)
-                    ->where('status', PaymentTransaction::STATUS_PENDING)
-                    ->orderByDesc('id')
-                    ->first();
+            // Update the transaction that is bound to this booking and gateway
+            // order. A transaction from another booking can never confirm it.
+            $txn = $this->findPaymentTransaction($lockedBooking, $gatewayOrderId, $paymentId);
 
             if ($txn) {
                 $txn->update([
@@ -560,84 +924,356 @@ class PaymentController extends Controller
                 'Payment confirmed via gateway. Total: ?'.$lockedBooking->total_amount
             );
 
-            // Business ledger entries (govt fee never becomes revenue)
-            $this->recordLedgerEntries($lockedBooking, $quotation, (float) $lockedBooking->total_amount, $paymentId);
+            // Business ledger entries use the accepted snapshot (govt fee never
+            // becomes revenue), not mutable service or quotation values.
+            $this->recordLedgerEntries(
+                $lockedBooking,
+                $pricing,
+                (float) $lockedBooking->total_amount,
+                (string) $paymentId
+            );
 
             $this->receiptService->generateAndStoreReceipt($lockedBooking);
+
+            return true;
         });
     }
 
     /**
-     * Record business ledger entries for a payment (govt fee, cafe revenue, tax).
-     * Government fee is never recorded as Digital Cafe revenue.
+     * @return array<int, string>
      */
+    protected function paymentEvidenceMismatches(
+        Booking $booking,
+        ?string $paymentId,
+        ?string $gatewayOrderId,
+        mixed $gatewayAmount,
+        ?string $gatewayCurrency
+    ): array {
+        $mismatches = [];
+        $snapshot = json_decode((string) $booking->quotation_snapshot, true);
+        $hasSnapshot = is_array($snapshot) && array_key_exists('total_payable', $snapshot);
+
+        $expectedAmount = $hasSnapshot
+            ? (float) $snapshot['total_payable']
+            : (float) $booking->total_amount;
+        $expectedCurrency = $hasSnapshot
+            ? strtoupper((string) ($snapshot['currency'] ?? 'INR'))
+            : 'INR';
+
+        if ($hasSnapshot && abs((float) $booking->total_amount - $expectedAmount) > self::AMOUNT_TOLERANCE) {
+            $mismatches[] = 'booking total does not match the accepted pricing snapshot';
+        }
+
+        $isDuplicatePaidWebhook = $booking->payment_status === Booking::PAYMENT_STATUS_PAID
+            && $gatewayAmount === null
+            && $gatewayCurrency === null;
+
+        if ($isDuplicatePaidWebhook) {
+            return $mismatches;
+        }
+
+        if ($gatewayOrderId === '' || $gatewayOrderId === null || $booking->cashfree_order_id !== $gatewayOrderId) {
+            $mismatches[] = 'gateway order id';
+        }
+
+        if ($paymentId === '' || $paymentId === null) {
+            $mismatches[] = 'gateway payment id';
+        }
+
+        if ($booking->payment_id && $paymentId !== $booking->payment_id) {
+            $mismatches[] = 'booking payment id';
+        }
+
+        if ($gatewayAmount === null) {
+            $mismatches[] = 'gateway amount';
+        } elseif (abs((float) $gatewayAmount - $expectedAmount) > self::AMOUNT_TOLERANCE) {
+            $mismatches[] = 'amount';
+        }
+
+        if ($gatewayCurrency === null || $gatewayCurrency === '') {
+            $mismatches[] = 'gateway currency';
+        } elseif (strtoupper($gatewayCurrency) !== $expectedCurrency) {
+            $mismatches[] = 'currency';
+        }
+
+        if ($booking->payment_status === Booking::PAYMENT_STATUS_PAID) {
+            return array_values(array_unique($mismatches));
+        }
+
+        $transaction = $this->findPaymentTransaction($booking, $gatewayOrderId, $paymentId);
+
+        if (! $transaction) {
+            $mismatches[] = 'payment transaction association';
+
+            return array_values(array_unique($mismatches));
+        }
+
+        if (! in_array($transaction->status, [
+            PaymentTransaction::STATUS_PENDING,
+            PaymentTransaction::STATUS_SUCCESS,
+        ], true)) {
+            $mismatches[] = 'payment transaction status';
+        }
+
+        if ($transaction->gateway_payment_id && $transaction->gateway_payment_id !== $paymentId) {
+            $mismatches[] = 'transaction payment id';
+        }
+
+        if (abs((float) $transaction->amount - $expectedAmount) > self::AMOUNT_TOLERANCE) {
+            $mismatches[] = 'transaction amount';
+        }
+
+        if (strtoupper((string) $transaction->currency) !== $expectedCurrency) {
+            $mismatches[] = 'transaction currency';
+        }
+
+        return array_values(array_unique($mismatches));
+    }
+
+    protected function findPaymentTransaction(
+        Booking $booking,
+        ?string $gatewayOrderId,
+        ?string $paymentId
+    ): ?PaymentTransaction {
+        if (! $gatewayOrderId) {
+            return null;
+        }
+
+        $query = PaymentTransaction::where('booking_id', $booking->id)
+            ->where('gateway_order_id', $gatewayOrderId);
+
+        if ($paymentId) {
+            $exact = (clone $query)->where('gateway_payment_id', $paymentId)
+                ->orderByDesc('id')
+                ->first();
+
+            if ($exact) {
+                return $exact;
+            }
+        }
+
+        return (clone $query)
+            ->whereIn('status', [PaymentTransaction::STATUS_PENDING, PaymentTransaction::STATUS_SUCCESS])
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    protected function markPaymentReconciliationLocked(Booking $booking, string $reason): void
+    {
+        if ($booking->payment_status === PaymentTransitionService::STATUS_RECONCILIATION_REQUIRED) {
+            return;
+        }
+
+        $fromStatus = $booking->payment_status;
+        $booking->update([
+            'payment_status' => PaymentTransitionService::STATUS_RECONCILIATION_REQUIRED,
+        ]);
+
+        $this->recordBookingStatusHistory(
+            $booking,
+            $fromStatus,
+            PaymentTransitionService::STATUS_RECONCILIATION_REQUIRED,
+            'system',
+            null,
+            'System',
+            $reason
+        );
+
+        $this->audit->log(
+            'payment.reconciliation_required',
+            $booking,
+            "Payment for booking {$booking->tracking_code} requires reconciliation.",
+            [
+                'booking_id' => $booking->id,
+                'from_status' => $fromStatus,
+                'to_status' => PaymentTransitionService::STATUS_RECONCILIATION_REQUIRED,
+                'reason' => $reason,
+            ]
+        );
+    }
+
+    protected function markPaymentReconciliation(Booking $booking, string $reason): void
+    {
+        DB::transaction(function () use ($booking, $reason): void {
+            $lockedBooking = Booking::whereKey($booking->id)->lockForUpdate()->first();
+
+            if ($lockedBooking) {
+                $this->markPaymentReconciliationLocked($lockedBooking, $reason);
+            }
+        });
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function bookingPricingSnapshot(Booking $booking, ?Quotation $quotation = null): array
+    {
+        $snapshot = json_decode((string) $booking->quotation_snapshot, true);
+
+        if (is_array($snapshot) && array_key_exists('total_payable', $snapshot)) {
+            return $snapshot;
+        }
+
+        if ($quotation) {
+            return $quotation->getPricingBreakdown();
+        }
+
+        return [
+            'government_fee' => 0.00,
+            'cafe_service_charge' => (float) $booking->total_amount,
+            'additional_charges' => 0.00,
+            'tax_amount' => 0.00,
+            'discount_amount' => 0.00,
+            'total_payable' => (float) $booking->total_amount,
+            'currency' => 'INR',
+        ];
+    }
+
+    /**
+     * Compare the booking total against the frozen accepted pricing snapshot.
+     *
+     * @return array<int, string>
+     */
+    protected function bookingSnapshotMismatches(Booking $booking): array
+    {
+        $mismatches = [];
+        $snapshot = json_decode((string) $booking->quotation_snapshot, true);
+
+        if (! is_array($snapshot) || ! array_key_exists('total_payable', $snapshot)) {
+            return $mismatches;
+        }
+
+        $expectedAmount = (float) $snapshot['total_payable'];
+
+        if (abs((float) $booking->total_amount - $expectedAmount) > self::AMOUNT_TOLERANCE) {
+            $mismatches[] = 'booking total';
+        }
+
+        return $mismatches;
+    }
+
+    /**
+     * Compare the accepted quotation's current pricing against the frozen
+     * booking snapshot. A quotation edited after the customer accepted it
+     * must never be charged without an operator resolving the difference.
+     *
+     * The snapshot is the payment contract and it identifies the quotation it
+     * was frozen from by reference number. Only that quotation is compared: a
+     * booking linked to a different quotation is a legacy or inconsistent
+     * linkage, not a post-acceptance edit, and the compatibility fallback
+     * applies to it.
+     *
+     * Legacy bookings without a frozen snapshot also keep the compatibility
+     * fallback: the live quotation pricing is used as it stands.
+     *
+     * @return array<int, string>
+     */
+    protected function acceptedQuotationMismatches(Booking $booking, ?Quotation $quotation): array
+    {
+        $mismatches = [];
+
+        if (! $quotation || ! $quotation->isAccepted()) {
+            return $mismatches;
+        }
+
+        $snapshot = json_decode((string) $booking->quotation_snapshot, true);
+
+        if (! is_array($snapshot) || ! array_key_exists('total_payable', $snapshot)) {
+            return $mismatches;
+        }
+
+        $snapshotReference = trim((string) ($snapshot['reference_number'] ?? ''));
+
+        if ($snapshotReference !== '' && $snapshotReference !== (string) $quotation->reference_number) {
+            return $mismatches;
+        }
+
+        $current = $quotation->getPricingBreakdown();
+        $expectedAmount = (float) $snapshot['total_payable'];
+        $expectedCurrency = strtoupper((string) ($snapshot['currency'] ?? 'INR'));
+
+        if (abs((float) $current['total_payable'] - $expectedAmount) > self::AMOUNT_TOLERANCE) {
+            $mismatches[] = 'quotation total';
+        }
+
+        if (strtoupper((string) ($current['currency'] ?? 'INR')) !== $expectedCurrency) {
+            $mismatches[] = 'quotation currency';
+        }
+
+        return $mismatches;
+    }
+
     protected function recordLedgerEntries(
         Booking $booking,
-        ?Quotation $quotation,
+        array $pricing,
         float $totalAmount,
         string $reference
     ): void {
-        $govtFee = $quotation ? (float) $quotation->government_fee : 0;
-        $cafeCharge = $quotation ? (float) $quotation->cafe_service_charge : (float) $booking->total_amount;
-        $tax = $quotation ? (float) $quotation->tax_amount : 0;
+        $govtFee = (float) ($pricing['government_fee'] ?? 0);
+        $cafeCharge = (float) ($pricing['cafe_service_charge'] ?? $booking->total_amount);
+        $tax = (float) ($pricing['tax_amount'] ?? 0);
 
-        BusinessLedgerEntry::create([
-            'entry_type' => BusinessLedgerEntry::TYPE_CUSTOMER_PAYMENT,
+        BusinessLedgerEntry::firstOrCreate([
             'booking_id' => $booking->id,
-            'quotation_id' => $quotation?->id,
+            'entry_type' => BusinessLedgerEntry::TYPE_CUSTOMER_PAYMENT,
+            'reference' => $reference,
+            'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+        ], [
+            'quotation_id' => $booking->quotation_id,
             'customer_id' => $booking->user_id,
             'amount' => $totalAmount,
-            'currency' => 'INR',
-            'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+            'currency' => strtoupper((string) ($pricing['currency'] ?? 'INR')),
             'description' => 'Customer payment received for booking '.$booking->tracking_code,
-            'reference' => $reference,
             'recorded_at' => now(),
             'recorded_by' => null,
         ]);
 
         if ($govtFee > 0) {
-            BusinessLedgerEntry::create([
-                'entry_type' => BusinessLedgerEntry::TYPE_GOV_FEE_COLLECTED,
+            BusinessLedgerEntry::firstOrCreate([
                 'booking_id' => $booking->id,
-                'quotation_id' => $quotation?->id,
+                'entry_type' => BusinessLedgerEntry::TYPE_GOV_FEE_COLLECTED,
+                'reference' => $reference,
+                'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+            ], [
+                'quotation_id' => $booking->quotation_id,
                 'customer_id' => $booking->user_id,
                 'amount' => $govtFee,
-                'currency' => 'INR',
-                'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+                'currency' => strtoupper((string) ($pricing['currency'] ?? 'INR')),
                 'description' => 'Government fee collected (not Digital Cafe revenue) - booking '.$booking->tracking_code,
-                'reference' => $reference,
                 'recorded_at' => now(),
                 'recorded_by' => null,
             ]);
         }
 
         if ($cafeCharge > 0) {
-            BusinessLedgerEntry::create([
-                'entry_type' => BusinessLedgerEntry::TYPE_CAFE_REVENUE,
+            BusinessLedgerEntry::firstOrCreate([
                 'booking_id' => $booking->id,
-                'quotation_id' => $quotation?->id,
+                'entry_type' => BusinessLedgerEntry::TYPE_CAFE_REVENUE,
+                'reference' => $reference,
+                'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+            ], [
+                'quotation_id' => $booking->quotation_id,
                 'customer_id' => $booking->user_id,
                 'amount' => $cafeCharge,
-                'currency' => 'INR',
-                'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+                'currency' => strtoupper((string) ($pricing['currency'] ?? 'INR')),
                 'description' => 'Digital Cafe service revenue - booking '.$booking->tracking_code,
-                'reference' => $reference,
                 'recorded_at' => now(),
                 'recorded_by' => null,
             ]);
         }
 
         if ($tax > 0) {
-            BusinessLedgerEntry::create([
-                'entry_type' => BusinessLedgerEntry::TYPE_TAX_LIABILITY,
+            BusinessLedgerEntry::firstOrCreate([
                 'booking_id' => $booking->id,
-                'quotation_id' => $quotation?->id,
+                'entry_type' => BusinessLedgerEntry::TYPE_TAX_LIABILITY,
+                'reference' => $reference,
+                'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+            ], [
+                'quotation_id' => $booking->quotation_id,
                 'customer_id' => $booking->user_id,
                 'amount' => $tax,
-                'currency' => 'INR',
-                'direction' => BusinessLedgerEntry::DIRECTION_CREDIT,
+                'currency' => strtoupper((string) ($pricing['currency'] ?? 'INR')),
                 'description' => 'Tax liability - booking '.$booking->tracking_code,
-                'reference' => $reference,
                 'recorded_at' => now(),
                 'recorded_by' => null,
             ]);
@@ -656,6 +1292,23 @@ class PaymentController extends Controller
 
             if (! $lockedBooking || $lockedBooking->payment_status === Booking::PAYMENT_STATUS_PAID) {
                 return response()->json(['error' => 'Payment already completed'], 400);
+            }
+
+            $pricing = $this->bookingPricingSnapshot($lockedBooking, $quotation);
+            $snapshotMismatches = array_merge(
+                $this->bookingSnapshotMismatches($lockedBooking),
+                $this->acceptedQuotationMismatches($lockedBooking, $quotation)
+            );
+
+            if ($snapshotMismatches !== []) {
+                $this->markPaymentReconciliationLocked(
+                    $lockedBooking,
+                    'Zero-amount payment blocked because the accepted pricing snapshot diverged: '.implode(', ', $snapshotMismatches).'.'
+                );
+
+                return response()->json([
+                    'error' => 'This booking requires administrator reconciliation before payment can be processed.',
+                ], 409);
             }
 
             $idempotencyKey = (new PaymentTransaction)->generateIdempotencyKey();
@@ -694,7 +1347,7 @@ class PaymentController extends Controller
             );
 
             // Business ledger entries (govt fee never becomes revenue)
-            $this->recordLedgerEntries($lockedBooking, $quotation, 0.00, 'zero_amount_'.$lockedBooking->tracking_code);
+            $this->recordLedgerEntries($lockedBooking, $pricing, 0.00, 'zero_amount_'.$lockedBooking->tracking_code);
 
             $this->receiptService->generateAndStoreReceipt($lockedBooking);
 
@@ -713,22 +1366,6 @@ class PaymentController extends Controller
                 'message' => 'Payment processed (zero amount).',
             ]);
         });
-    }
-
-    /**
-     * Ensure the gateway amount and currency match the booking.
-     */
-    protected function amountMatchesBooking(Booking $booking, mixed $amount, ?string $currency): bool
-    {
-        if ($amount !== null && abs((float) $amount - (float) $booking->total_amount) > self::AMOUNT_TOLERANCE) {
-            return false;
-        }
-
-        if ($currency !== null && strtoupper($currency) !== 'INR') {
-            return false;
-        }
-
-        return true;
     }
 
     /**

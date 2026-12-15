@@ -4,6 +4,7 @@ namespace App\Observers;
 
 use App\Models\Refund;
 use App\Services\AuditLogger;
+use App\Services\RefundTransitionService;
 
 class RefundObserver
 {
@@ -32,8 +33,10 @@ class RefundObserver
         $from = $refund->getOriginal('status');
         $to = $refund->status;
 
+        $isCompleted = $to === RefundTransitionService::STATUS_REFUNDED;
+
         $this->audit->log(
-            $to === 'completed' ? 'refund.completed' : 'refund.status_changed',
+            $isCompleted ? 'refund.completed' : 'refund.status_changed',
             $refund,
             "Refund for booking #{$refund->booking_id} changed from {$from} to {$to}.",
             ['from' => $from, 'to' => $to, 'refund_amount' => $refund->refund_amount]

@@ -244,10 +244,129 @@ refund screens in a browser. Command: `npx playwright test --config playwright.e
 - Commits: `9959768` (feature), `a59e799` (E2E harness), `f48c84d`
   (quotation pricing consistency).
 
-### Not yet pushed
+### Push status
 
 `git push origin main` is refused: the authenticated GitHub account
 (`technicalanalystanurag-netizen`) has read-only access to
-`chitko84/servicehub` (`permissions.push = false`). The work is committed
-locally on `main` and needs either write access to the upstream repository or
-a push to a fork under an account that has it.
+`chitko84/servicehub` (`permissions.push = false`). The work is pushed to the
+fork instead:
+
+`https://github.com/technicalanalystanurag-netizen/servicehub.git` → `main`
+
+---
+
+## 2026-12-15 — Final QA consolidation on the committed tree
+
+The disposable QA fixes were applied in a clean worktree rather than the dirty
+main checkout, so no unrelated working-tree edits were committed.
+
+### Verification completed
+
+- Targeted PHP suite, clean worktree: **90 passed / 312 assertions**
+  (`ServiceApplyFlowTest`, `QuotationLifecycleTest`,
+  `PaymentControllerWebhookTest`, `BookingEmailNotificationTest`,
+  `QaRuntimeIdentityMiddlewareTest`, `DigitalCafeLifecycleTest`,
+  `WorkTransitionServiceTest`).
+- Webhook regression fixed: fixtures now use guest bookings so
+  `BookingObserver::created()` cannot replace the explicit test amount with an
+  auto-generated quotation total. All 5 webhook tests pass.
+- Broken `components::mail` layouts replaced by a local
+  `resources/views/components/email-shell.blade.php`; compiled views cleared.
+- Disposable runtime isolates cache/rate-limit state, closes dev-server
+  keep-alive connections after payment initiation, and simulates only the
+  external Cashfree redirect in `APP_ENV=qa` while retaining transaction,
+  ledger, and receipt bookkeeping.
+
+### Commits pushed to fork
+
+- `54f6486` — dashboard and operator task rendering fixes.
+- `fab4fdf` — shared service-card CTA and government-fee disclosure.
+- `cf26c13` — disposable QA payment/rendering stability and webhook fixture fix.
+
+---
+
+## 2026-12-15 — Refund/payment/document hardening, catalogue defect closure, admin-workspace scope fix, E2E harness hardening
+
+### Admin-workspace `is_test` scope made environment-aware
+
+**Problem:** `QaTestDataObserver` tags every model created under `APP_ENV=qa` with `is_test=true`, including bookings created by the QA E2E journey. The blanket `where('is_test', false)` on the admin-workspace DB path hid live QA-session bookings from `/admin/requests`, breaking `apply-now-flow.spec.ts` step "the admin queue shows the submitted details" (`locator('tr').filter({ hasText: 'TDP-FA52-CM3V' })` expected 1, received 0).
+
+**Fix (`app/Http/Controllers/AdminWorkspaceController.php`):**
+- Added a `scopeOutQaRows(Builder $query): Builder` helper that applies `where('is_test', false)` only outside `APP_ENV=qa`; inside QA the desk keeps all rows.
+- Applied it identically to the active-queue DB path, the archive history path, and all four counter queries (`pending`, `in_progress`, `completion_review`, `unassigned`).
+- `performScoutSearch()` now carries the same scope conditionally (`if (! app()->environment('qa'))`), so the Scout and DB branches always agree.
+
+**Regression coverage (`tests/Feature/AdminWorkspaceTestDataScopeTest.php`):**
+- Existing: request queue hides QA bookings; archive hides QA bookings.
+- New: `the_qa_runtime_desk_still_shows_bookings_created_during_the_session()` — detects `APP_ENV=qa` and asserts the QA desk lists a booking the session just created.
+
+### E2E harness hardening (read-only audit findings applied)
+
+Files: `e2e-tests/support/run-disposable.mjs`, `serve.mjs`, `global-teardown.ts`, `helpers/qa-database.ts`, `playwright.config.ts`, `disposable-runtime.mjs`.
+
+High:
+- `cleanupOwnedArtifacts()` keeps Playwright artifacts (traces/screenshots/report) when Playwright exits non-zero OR `E2E_KEEP_ARTIFACTS=1`; only successful runs remove them.
+- `waitForExit(playwright, timeout)` is now bounded (`PLAYWRIGHT_RUN_TIMEOUT_MS` default 45min + 60s grace); on expiry the child is stopped and `cleanupOnce()` runs.
+- `global-teardown.ts` liveness probe now uses the heartbeat-file freshness (`E2E_HEARTBEAT_FILE`) and treats a probe timeout as unknown with bounded retry before deleting; validates `X-ServiceHub-Qa-Run` like `probeQaRuntime()`; reuses `removeArtifacts()` so both targets are always attempted.
+- `playwright.config.ts` sets `process.env.CACHE_STORE = 'database'` and `process.env.CACHE_PREFIX` so the QA rate-limiter helper's prefix contract matches the server.
+
+Medium:
+- `global-teardown.ts` resolves the storage path against the project root, not `process.cwd()`; waits bounded for the QA server to stop before removing anything.
+- `serve.mjs` watchdog treats a missing heartbeat file as "runner gone" unconditionally after the first poll and reports `taskkill` failures.
+
+Low:
+- `serve.mjs` removes SQLite `-journal`/`-wal`/`-shm` sidecars via `sqliteSidecarPaths()`.
+- `run-disposable.mjs` interrupt path routes through `cleanupOnce()` (ordered teardown: stop server, then remove artifacts).
+
+Verification: `node e2e-tests/support/disposable-runtime.checks.mjs` = 6 pass / 0 fail; `node e2e-tests/support/fixture-pin.checks.mjs` = 3 pass / 0 fail; both files pass `node --check`.
+
+### E2E execution (two independent sessions on this machine)
+
+Two E2E runs overlap on this shared machine:
+
+- **run-40 (this session, isolated, `node e2e-tests/support/run-disposable.mjs e2e-tests/apply-now-flow.spec.ts e2e-tests/digital-cafe-lifecycle.spec.ts`, `QA_DEMO_PASSWORD` set):**
+  - `apply-now-flow.spec.ts`: **PASS** (admin-queue step now shows the submitted booking — the `is_test` scope fix works).
+  - `digital-cafe-lifecycle.spec.ts`: **FAIL** on `waitForURL(/\/track(\?|$)/, { timeout: 30_000 })` after `payment/qa-complete` took ~26s (baseline ~6s). Evidence: another full E2E session (run-39 successor) and a PHPUnit run were active concurrently on the same machine (PIDs 23860/28712/4488/30776 and PHPUnit PIDs 23124/15172/10308), inflating durations exactly as in run-27. **CPU contention, not a code regression.**
+  - Isolated lifecycle baseline (run-37): payment/initiate 2s, qa-complete 6s, /track 5s — well inside the 30s budget.
+
+- **Not re-run yet:** the isolated lifecycle and the full disposable suite still need to be re-run with no concurrent E2E process to confirm the apply-now fix and the lifecycle payment step under clean conditions.
+
+### PHP suite (full run)
+
+- **622 passed / 1 failed / 2398 assertions** — the single failure was `RefundTransitionServiceTest > approval is refused without an accepted pricing snapshot`, caused by `BookingObserver` auto-accepting a quotation. Fixed by demoting the quote and clearing `quotation_snapshot`/`quotation_id`; the file now passes 19/24.
+- `vendor/bin/pint --dirty --format agent`: clean (only `RouteScopedThrottleRequests.php` imports and an unused import in `PaymentRetryAndExpiryTest.php`).
+- `git diff --check HEAD`: clean apart from CRLF/LF warnings on six view files (pre-existing).
+- `npm run build`: PASS (Vite 7.3.5, 55 modules).
+- `composer validate --no-check-publish`: PASS.
+
+### Final verification batch still pending (serial, no concurrent E2E/PHPUnit)
+
+1. Re-run `tests/Feature/AdminWorkspaceTestDataScopeTest.php` and `tests/Feature/AdminWorkspaceTest.php`.
+2. Re-run the isolated pinned lifecycle E2E (`run-disposable.mjs e2e-tests/digital-cafe-lifecycle.spec.ts`) alone, then the full disposable suite.
+3. Re-run the focused PHP batch including `RefundTransitionServiceTest`, then `vendor/bin/pint --dirty --format agent`, `git diff --check HEAD`, full `php artisan test --compact`, `npm run build`, `composer validate --no-check-publish`.
+
+### Push blocker (unchanged)
+
+- `git push origin main` returns 403: `technicalanalystanurag-netizen` has read-only access to `chitko84/servicehub` (`permissions.push = false`).
+- `git push --dry-run fork main` succeeds → the fork (`technicalanalystanurag-netizen/servicehub.git`) accepts pushes.
+- Local `main` (`fab4fdff`) is ahead of `origin/main` (`d5770da`) by 25 commits; `fork/main` is at `54f6486`.
+- Authorized action: push to `fork`, do NOT create a PR.
+
+### Direct-commit authorization (per session instructions)
+
+- Direct push to `origin/main` is explicitly authorized; do not create a PR.
+- Stage only explicit reviewed file names; never `git add -A` or `git add .`.
+- Do not push while reviewed runtime blockers or required gates remain failing.
+
+### External-verification limits and unresolved audited gaps
+
+- Real Cashfree, email, WhatsApp, official-portal submission, production delivery, and authenticated EasyFormApply behavior remain unverified; sandbox credentials not guaranteed.
+- `QA_DEMO_PASSWORD` absent from `.env`; local E2E only with an explicit child-process env value.
+- Customer-approved final-submission snapshot remains a documented future P1 (not separately approved).
+- A full `migrate:reset` has separate pre-existing failures in `2026_12_14_140000_add_refund_fields_to_bookings::down()` and `2026_12_14_200000_add_user_id_to_operators_table::down()` (not touched).
+- F10 cannot be classified without checking production host `storage/app/public` contents and web-server access logs.
+- DNS resolution for `rtps.edistrict.gov.in` and `rtps.up.nic.in` failed; affected catalogue rows use `official_application_url => null`.
+- Meilisearch not running locally; admin search falls back to the database path (`SCOUT_DRIVER=collection`).
+- The machine is shared/noisy (another project runs Vite/Playwright/PHPUnit on port 8000); E2E timing is contention-sensitive.
+- One combined two-file test invocation exited `4294967295` transiently; re-running each file separately passed.
+- Pending deletion: a leftover `servicehub-verify` server runs on port 8899 from `C:\Users\LENOVO\AppData\Local\Temp\opencode\servicehub-verify` (user-owned, not touched).

@@ -43,7 +43,27 @@ class PaymentScreenshotService
             return false;
         }
 
+        if (! $this->hasConfirmedCharge($booking)) {
+            return false;
+        }
+
         return ! $booking->payment_screenshot_path || $booking->payment_status === 'rejected';
+    }
+
+    /**
+     * Whether the booking has a confirmed amount the customer can actually pay.
+     *
+     * A manual-quote booking (or any booking without a confirmed total) has no
+     * payable amount, so payment evidence would be meaningless and the desk
+     * must not be asked to review it.
+     */
+    private function hasConfirmedCharge(Booking $booking): bool
+    {
+        if ($booking->total_amount === null) {
+            return false;
+        }
+
+        return ! $booking->service?->requiresManualQuote();
     }
 
     /**
@@ -65,6 +85,10 @@ class PaymentScreenshotService
 
                 if (! in_array($lockedBooking->payment_status, self::UPLOADABLE_PAYMENT_STATUSES, true)) {
                     throw new DomainException('Payment evidence cannot be uploaded after this payment state has been reached.');
+                }
+
+                if (! $this->hasConfirmedCharge($lockedBooking)) {
+                    throw new DomainException('Payment evidence cannot be uploaded until the charge is confirmed.');
                 }
 
                 if ($lockedBooking->payment_screenshot_path && $lockedBooking->payment_status !== 'rejected') {

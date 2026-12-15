@@ -8,6 +8,7 @@ use App\Http\Middleware\LocalizationMiddleware;
 use App\Http\Middleware\OperatorMiddleware;
 use App\Http\Middleware\QaRuntimeIdentity;
 use App\Http\Middleware\RateLimitPublicEndpoints;
+use App\Http\Middleware\RouteScopedThrottleRequests;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Application;
@@ -27,6 +28,9 @@ $application = Application::configure(basePath: dirname(__DIR__))
             'operator' => OperatorMiddleware::class,
             'security.headers' => SecurityHeaders::class,
             'rate.limit.public' => RateLimitPublicEndpoints::class,
+            // Every throttled route keeps its own budget, so the tracking page
+            // and the application form cannot throttle each other.
+            'throttle' => RouteScopedThrottleRequests::class,
             'localization' => LocalizationMiddleware::class,
             'verified' => EnsureEmailIsVerified::class,
         ]);

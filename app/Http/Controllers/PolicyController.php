@@ -6,7 +6,7 @@ use App\Mail\ContactSubmissionNotification;
 use App\Models\Booking;
 use App\Models\ContactSubmission;
 use App\Models\User;
-use App\Services\DocumentService;
+use App\Services\DocumentDeletionService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,7 +17,7 @@ use Illuminate\Support\Str;
 class PolicyController extends Controller
 {
     public function __construct(
-        protected DocumentService $documentService
+        protected DocumentDeletionService $deletionService
     ) {}
 
     public function privacy(): View
@@ -60,15 +60,17 @@ class PolicyController extends Controller
             return back()->withErrors(['mobile_number' => 'Mobile number does not match the registered number for this application.'])->withInput();
         }
 
-        // Delete all encrypted documents
+        // Delete all encrypted documents. The rows are kept as tombstones and
+        // every deletion is recorded in the audit trail, so the erasure stays
+        // provable after the bytes are gone.
         $deletedCount = 0;
         foreach ($booking->documents as $document) {
-            if ($this->documentService->exists($document->file_path)) {
-                $this->documentService->delete($document->file_path);
-                $deletedCount++;
-            }
-            // Remove database record
-            $document->delete();
+            $this->deletionService->deleteBookingDocument(
+                $document,
+                null,
+                'customer_erasure'
+            );
+            $deletedCount++;
         }
 
         // Log the deletion for audit

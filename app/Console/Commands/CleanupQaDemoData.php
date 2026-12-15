@@ -58,7 +58,19 @@ class CleanupQaDemoData extends Command
             ->pluck('file_path')
             ->all();
 
-        DB::transaction(function () use ($bookingIds, $userIds, $operatorIds, $serviceIds, $categoryIds): void {
+        // Attachments written before encryption-at-rest existed live on the
+        // web-served public disk, so they have to be removed as well.
+        $legacyPublicPaths = Booking::query()
+            ->where('is_test', true)
+            ->whereIn('id', $bookingIds)
+            ->get(['receipt_path', 'proof_image'])
+            ->flatMap(fn (Booking $booking) => [$booking->receipt_path, $booking->proof_image])
+            ->filter(fn ($path) => is_string($path) && $path !== '')
+            ->unique()
+            ->values()
+            ->all();
+
+        DB::transaction(function () use ($userIds, $operatorIds, $serviceIds, $categoryIds): void {
             Refund::query()->where('is_test', true)->delete();
             AuditLog::query()->where('is_test', true)->delete();
             NotificationLog::query()->where('is_test', true)->delete();
@@ -74,6 +86,16 @@ class CleanupQaDemoData extends Command
         $failedPaths = [];
         foreach ($documentPaths as $path) {
             if (! Storage::disk('documents_encrypted')->delete($path)) {
+                $failedPaths[] = $path;
+            }
+        }
+
+        foreach ($legacyPublicPaths as $path) {
+            if (str_ends_with($path, '.enc') || str_contains($path, '..')) {
+                continue;
+            }
+
+            if (! Storage::disk('public')->delete($path)) {
                 $failedPaths[] = $path;
             }
         }

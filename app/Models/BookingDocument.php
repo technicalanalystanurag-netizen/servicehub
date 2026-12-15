@@ -5,11 +5,12 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\URL;
 
 class BookingDocument extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     private const SIGNED_URL_TTL_MINUTES = 15;
 
@@ -24,12 +25,18 @@ class BookingDocument extends Model
         'is_verified',
         'verification_note',
         'is_test',
+        'deleted_at',
+        'deleted_by_type',
+        'deleted_by_id',
+        'deletion_reason',
     ];
 
     protected $casts = [
         'is_verified' => 'boolean',
         'file_size' => 'integer',
         'is_test' => 'boolean',
+        'deleted_at' => 'datetime',
+        'deleted_by_id' => 'integer',
     ];
 
     public function booking(): BelongsTo

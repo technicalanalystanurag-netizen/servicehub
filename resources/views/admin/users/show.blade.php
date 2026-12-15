@@ -1,6 +1,12 @@
 @extends('layouts.app')
 
 @section('content')
+@php
+    // Resolve guards explicitly: the default guard changes while a provider is
+    // authenticated, so auth()->user() must not be assumed to be a web user.
+    $webUser = auth()->guard('web')->user();
+@endphp
+
 <div class="mx-auto max-w-7xl space-y-8">
     <header class="flex flex-col gap-5 border-b-2 border-ink/10 pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
@@ -11,7 +17,7 @@
         <div class="flex flex-wrap gap-3">
             <a href="{{ route('admin.users.bookings', $user) }}" class="w-fit border border-saas-navy bg-saas-navy px-5 py-2.5 text-sm font-bold text-white shadow-ink-sm transition hover:opacity-90">View Bookings</a>
             <a href="{{ route('admin.users.edit', $user) }}" class="w-fit rounded-md border border-saas-border-strong px-5 py-3 text-sm font-bold text-saas-navy transition hover:border-saas-navy">Edit User</a>
-            @if(! $user->is(auth()->user()))
+            @if(! $user->is($webUser))
                 <form method="POST" action="{{ route('admin.users.destroy', $user) }}" data-confirm-delete data-confirm-title="Delete user?" data-confirm-message="Delete {{ $user->name }}? This will remove the account from Digital Cafe Online.">
                     @csrf
                     @method('DELETE')

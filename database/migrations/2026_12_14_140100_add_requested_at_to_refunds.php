@@ -21,8 +21,11 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::table('refunds', function (Blueprint $table) {
-            $table->dropColumn('requested_at');
-        });
+        if (Schema::hasColumn('refunds', 'requested_at')) {
+            Schema::table('refunds', function (Blueprint $table) {
+                $table->dropIndex(['requested_at']);
+                $table->dropColumn('requested_at');
+            });
+        }
     }
 };

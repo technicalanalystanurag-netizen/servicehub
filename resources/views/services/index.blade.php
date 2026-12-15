@@ -3,6 +3,10 @@
 @section('content')
 @php
     $currentCategory = request('category', 'all');
+    // Resolve guards explicitly: the default guard changes while a provider is
+    // authenticated, so auth()->user() must not be assumed to be a web user.
+    $webUser = auth()->guard('web')->user();
+    $isAdmin = $webUser !== null && $webUser->isAdmin();
 @endphp
 
 {{-- ============================================================ --}}
@@ -18,7 +22,7 @@
                 <h1 class="max-w-3xl font-caveat text-5xl font-semibold tracking-tight text-ink">Digital services, made simple.</h1>
                 <p class="mt-5 max-w-2xl leading-7 text-ink-light">{{ request()->routeIs('admin.*') ? 'Maintain the digital service catalog customers use to create bookings.' : 'Browse digital and cyber cafe services and apply for the one you need.' }}</p>
             </div>
-            @if(auth()->user()->isAdmin() && request()->routeIs('admin.*'))
+            @if($isAdmin && request()->routeIs('admin.*'))
                 <a href="{{ route('admin.services.create') }}" class="w-fit bg-terracotta hover:bg-terracotta-dark text-white font-hand text-sm font-bold px-5 py-3 rounded-xl border-2 border-ink shadow-ink wobbly-btn">Create service</a>
             @endif
         </div>
@@ -130,14 +134,14 @@
                                     @if($service->isPubliclyAvailable())
                                         <a href="{{ route('services.show', $service) }}" class="bg-parchment-100 hover:bg-parchment-200 text-ink font-hand text-sm font-semibold px-4 py-2 rounded-xl border-2 border-ink shadow-ink-sm wobbly-btn">Preview</a>
                                     @endif
-                                    @if(auth()->user()->isAdmin() && request()->routeIs('admin.*'))
+                                    @if($isAdmin && request()->routeIs('admin.*'))
                                         <a href="{{ route('admin.services.edit', $service) }}" class="bg-terracotta hover:bg-terracotta-dark text-white font-hand text-sm font-semibold px-4 py-2 rounded-xl border-2 border-ink shadow-ink wobbly-btn">Edit</a>
                                         <form method="POST" action="{{ route('admin.services.destroy', $service) }}" data-confirm-delete data-confirm-title="Delete service?" data-confirm-message="Delete {{ $service->name }}? Services with existing bookings are protected and will not be removed.">
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" class="bg-red-50 hover:bg-red-100 text-red-700 font-hand text-sm font-semibold px-4 py-2 rounded-xl border-2 border-red-700 shadow-ink-sm wobbly-btn">Delete</button>
                                         </form>
-                                    @elseif(! auth()->user()->isAdmin())
+                                    @elseif(! $isAdmin)
                                         <a href="{{ route('bookings.create', ['service_id' => $service->id]) }}" class="bg-terracotta hover:bg-terracotta-dark text-white font-hand text-sm font-semibold px-4 py-2 rounded-xl border-2 border-ink shadow-ink wobbly-btn">Book Now</a>
                                     @endif
                                 </div>

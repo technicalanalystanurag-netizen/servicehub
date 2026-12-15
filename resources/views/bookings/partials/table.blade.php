@@ -22,9 +22,12 @@
                 <tbody class="divide-y divide-saas-border">
                     @foreach($bookings as $booking)
                         @php
-                            $receiptUrl = $booking->receipt_path ? asset('storage/'.$booking->receipt_path) : null;
-                            $receiptExtension = $booking->receipt_path ? strtolower(pathinfo($booking->receipt_path, PATHINFO_EXTENSION)) : null;
-                            $isReceiptImage = in_array($receiptExtension, ['jpg', 'jpeg', 'png'], true);
+                            $receiptDocument = $booking->receiptDocument();
+                            $receiptUrl = $receiptDocument?->url();
+                            $isReceiptImage = $receiptDocument
+                                ? (str_starts_with((string) $receiptDocument->mime_type, 'image/')
+                                    || in_array(strtolower(pathinfo((string) $receiptDocument->original_name, PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'png'], true))
+                                : false;
                         @endphp
                         <tr class="transition hover:bg-saas-bg">
                             @if($admin)

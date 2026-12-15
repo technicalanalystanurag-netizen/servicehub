@@ -26,7 +26,7 @@ class WhatsAppCloudApiService
         $this->phoneNumberId = config('services.whatsapp.phone_number_id', '');
         $this->businessAccountId = config('services.whatsapp.business_account_id', '');
         $this->accessToken = config('services.whatsapp.access_token', '');
-        $this->adminNumber = config('services.whatsapp.admin_number', '+917991682074');
+        $this->adminNumber = (string) config('services.whatsapp.admin_number', '');
         $this->notificationTemplate = config('services.whatsapp.notification_template', '');
     }
 

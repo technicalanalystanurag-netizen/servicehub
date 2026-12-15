@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Booking;
 use App\Models\BookingDocument;
 use App\Models\User;
+use App\Services\ReceiptService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Storage;
@@ -56,6 +57,7 @@ class DocumentRevocationTest extends TestCase
             ->postJson('/documents/revoke-url', [
                 'encrypted_path' => '1/receipt/test.enc',
                 'signature' => $signature,
+                'expires' => $queryParams['expires'],
             ])
             ->assertStatus(200);
 
@@ -92,5 +94,38 @@ class DocumentRevocationTest extends TestCase
 
         $response = $this->actingAs($admin)->get($signedUrl);
         $response->assertStatus(200);
+    }
+
+    #[Test]
+    public function revoked_receipt_signed_url_stays_revoked(): void
+    {
+        Storage::fake('documents_encrypted');
+
+        $admin = $this->admin();
+        $booking = Booking::factory()->create([
+            'user_id' => $admin->id,
+            'status' => 'completed',
+        ]);
+
+        $document = app(ReceiptService::class)->generateAndStoreReceipt($booking);
+
+        $this->assertNotNull($document);
+
+        $signedUrl = $document->url();
+
+        parse_str(parse_url($signedUrl, PHP_URL_QUERY), $queryParams);
+        $signature = $queryParams['signature'] ?? '';
+
+        $this->assertNotSame('', $signature);
+
+        $this->actingAs($admin)
+            ->postJson('/documents/revoke-url', [
+                'encrypted_path' => $document->file_path,
+                'signature' => $signature,
+                'expires' => $queryParams['expires'],
+            ])
+            ->assertStatus(200);
+
+        $this->actingAs($admin)->get($signedUrl)->assertStatus(403);
     }
 }

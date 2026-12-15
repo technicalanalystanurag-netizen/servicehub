@@ -3,11 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Booking;
+use App\Models\BookingDocument;
 use App\Models\OperatorBooking;
 use App\Services\ReceiptService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Response;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Log;
 
 class ReceiptController extends Controller
@@ -33,14 +34,20 @@ class ReceiptController extends Controller
         return view('receipts.official', [
             'booking' => $booking->load(['service', 'documents', 'currentOperator', 'operatorAssignments.operator']),
             'generatedAt' => now(),
+            'breakdown' => $this->receiptService->paymentBreakdown($booking),
             'preview' => true,
         ]);
     }
 
     /**
      * Download official PDF receipt.
+     *
+     * The receipt bytes are never served straight from this route. A
+     * short-lived signed document URL is issued instead, so the receipt
+     * inherits the 15-minute TTL, the revocation check and the access
+     * audit that every other encrypted document already has.
      */
-    public function download(Booking $booking): Response
+    public function download(Booking $booking): RedirectResponse
     {
         // Verify access
         if (! $this->authorizeReceiptAccess($booking)) {
@@ -51,29 +58,28 @@ class ReceiptController extends Controller
             abort(404, 'Receipt only available for completed applications');
         }
 
-        $pdfContent = $this->receiptService->generateReceipt(
-            $booking->load(['service', 'documents', 'currentOperator', 'operatorAssignments.operator'])
-        );
+        $document = $this->officialReceipt($booking);
 
-        $filename = "Digital-Cafe-Receipt-{$booking->tracking_code}-{$booking->receipt_number}.pdf";
+        if (! $document) {
+            abort(404, 'Receipt is not available yet');
+        }
 
-        Log::info('Receipt downloaded', [
+        Log::info('Receipt download requested', [
             'booking_id' => $booking->id,
             'tracking_code' => $booking->tracking_code,
             'user_id' => auth()->id() ?? 'guest',
         ]);
 
-        return response($pdfContent, 200, [
-            'Content-Type' => 'application/pdf',
-            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
-            'Content-Length' => strlen($pdfContent),
-        ]);
+        return redirect()->away($document->url());
     }
 
     /**
      * Stream receipt inline (for preview in browser).
+     *
+     * Like the download route, this issues a short-lived signed document URL
+     * rather than serving the receipt bytes directly.
      */
-    public function stream(Booking $booking): Response
+    public function stream(Booking $booking): RedirectResponse
     {
         if (! $this->authorizeReceiptAccess($booking)) {
             abort(403);
@@ -83,15 +89,34 @@ class ReceiptController extends Controller
             abort(404);
         }
 
-        $pdfContent = $this->receiptService->generateReceipt(
-            $booking->load(['service', 'documents', 'currentOperator', 'operatorAssignments.operator'])
-        );
+        $document = $this->officialReceipt($booking);
 
-        return response($pdfContent, 200, [
-            'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'inline',
-            'Content-Length' => strlen($pdfContent),
-        ]);
+        if (! $document) {
+            abort(404, 'Receipt is not available yet');
+        }
+
+        return redirect()->away($document->streamUrl());
+    }
+
+    /**
+     * Resolve the stored official receipt for a booking.
+     *
+     * The receipt is generated once and reused, so the signed URL always
+     * points at the same persisted, encrypted artifact.
+     */
+    protected function officialReceipt(Booking $booking): ?BookingDocument
+    {
+        $document = BookingDocument::query()
+            ->where('booking_id', $booking->id)
+            ->where('document_type', 'receipt')
+            ->latest('id')
+            ->first();
+
+        if ($document && $document->file_path) {
+            return $document;
+        }
+
+        return $this->receiptService->generateAndStoreReceipt($booking);
     }
 
     /**
@@ -99,9 +124,9 @@ class ReceiptController extends Controller
      */
     public function generate(Booking $booking): JsonResponse
     {
-        // Only operator/admin can trigger generation
-        if (! session('operator_id') && ! auth()->check()) {
-            return response()->json(['error' => 'Unauthorized'], 401);
+        // Only an administrator or the assigned operator can trigger generation.
+        if (! $this->authorizeReceiptManagement($booking)) {
+            return response()->json(['error' => 'Unauthorized'], 403);
         }
 
         if ($booking->status !== 'completed') {
@@ -135,9 +160,11 @@ class ReceiptController extends Controller
             return true;
         }
 
-        // Operator assigned to this booking
+        // Operator assigned to this booking with a live assignment
         if (session('operator_id')) {
-            $assignment = OperatorBooking::where('booking_id', $booking->id)
+            $assignment = OperatorBooking::query()
+                ->live()
+                ->where('booking_id', $booking->id)
                 ->where('operator_id', session('operator_id'))
                 ->first();
             if ($assignment) {
@@ -160,5 +187,22 @@ class ReceiptController extends Controller
         // Public access via signed URL (handled by DocumentController)
         // For direct route access, require authentication
         return false;
+    }
+
+    protected function authorizeReceiptManagement(Booking $booking): bool
+    {
+        if (auth()->check() && auth()->user()->isAdmin()) {
+            return true;
+        }
+
+        if (! session('operator_id')) {
+            return false;
+        }
+
+        return OperatorBooking::query()
+            ->live()
+            ->where('booking_id', $booking->id)
+            ->where('operator_id', session('operator_id'))
+            ->exists();
     }
 }

@@ -34,6 +34,27 @@ Route::get('/', function () {
 
     return view('welcome', [
         'homepageCategories' => ServiceCategory::active()->get(['name', 'slug']),
+        'homepagePricingGroups' => Service::active()
+            ->with('category')
+            ->orderBy('name')
+            ->get()
+            ->filter(fn (Service $service) => ! $service->is_test
+                && ! $service->requiresManualQuote()
+                && $service->catalogueSkipReason() === null
+                && $service->hasApprovedCafeCharge())
+            ->groupBy(fn (Service $service) => $service->category->name)
+            ->map(fn ($services, string $categoryName) => [
+                'title' => $categoryName,
+                'hindi' => $services->first()->category->hindi_name ?? '',
+                'items' => $services->take(5)->map(fn (Service $service) => [
+                    $service->name,
+                    '₹'.number_format((float) $service->cafe_service_charge, 0),
+                ])->values()->all(),
+            ])
+            ->filter(fn (array $group) => $group['items'] !== [])
+            ->take(6)
+            ->values()
+            ->all(),
         'featuredServices' => Service::featured()
             ->with(['category', 'images'])
             ->latest()
@@ -68,11 +89,6 @@ Route::get('/resume', [PublicServiceController::class, 'resume'])->name('service
 Route::get('/poster', [PublicServiceController::class, 'poster'])->name('services.poster');
 Route::get('/marriage-card', [PublicServiceController::class, 'marriageCard'])->name('services.marriage-card');
 Route::get('/allcard', [PublicServiceController::class, 'allCard'])->name('services.allcard');
-
-// Manrega Job Card Assistance - professional bilingual service request page
-Route::get('/services/mgnrega-job-card-assistance/apply', function () {
-    return view('services.manrega-job-card-assist');
-})->name('services.manrega-job-card-assist');
 
 // Unified online form endpoint (all service pages POST here) - requires verified email
 Route::middleware(['auth', 'verified'])->group(function () {

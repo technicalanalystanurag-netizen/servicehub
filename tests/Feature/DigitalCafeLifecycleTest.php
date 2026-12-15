@@ -62,6 +62,37 @@ class DigitalCafeLifecycleTest extends TestCase
     }
 
     /**
+     * The accepted pricing snapshot a settled booking is priced from. The
+     * settlement desk never re-prices a booking from live catalogue data.
+     *
+     * @return array<string, mixed>
+     */
+    private function acceptedPricing(Service $service): array
+    {
+        // Reload so the persisted operator earning configuration (including the
+        // column default) is what the snapshot is frozen from.
+        $service->refresh();
+
+        $cafe = (float) $service->cafe_service_charge;
+        $tax = (float) ($service->tax_amount ?? 0);
+        $governmentFee = (float) ($service->government_fee ?? 0);
+
+        return [
+            'reference_number' => 'Q-LIFECYCLE-'.fake()->unique()->numerify('####'),
+            'government_fee' => $governmentFee,
+            'cafe_service_charge' => $cafe,
+            'additional_charges' => 0.00,
+            'tax_amount' => $tax,
+            'discount_amount' => 0.00,
+            'total_payable' => round($cafe + $tax + $governmentFee, 2),
+            'currency' => 'INR',
+            'operator_earning_rule' => (string) ($service->operator_earning_rule ?? 'percentage_of_cafe_charge'),
+            'operator_earning_value' => (float) ($service->operator_earning_value ?? 0.00),
+            'accepted_at' => now()->subMinute()->toIso8601String(),
+        ];
+    }
+
+    /**
      * Step 1: Customer creates a service request.
      */
     #[Test]
@@ -398,10 +429,14 @@ class DigitalCafeLifecycleTest extends TestCase
         $response->assertStatus(200);
         $response->assertJson(['success' => true]);
 
+        // Cashfree reports the payment id only when the payment is confirmed,
+        // so the pending transaction created at initiation has no gateway
+        // payment id yet.
         $this->assertDatabaseHas('payment_transactions', [
             'booking_id' => $booking->id,
             'quotation_id' => $quotation->id,
             'gateway_order_id' => 'cf_order_123',
+            'gateway_payment_id' => null,
             'amount' => 210.00,
             'status' => PaymentTransaction::STATUS_PENDING,
         ]);
@@ -442,6 +477,7 @@ class DigitalCafeLifecycleTest extends TestCase
             'status' => 'payment_pending',
             'payment_status' => 'pending_review',
             'cashfree_order_id' => 'cf_order_123',
+            'payment_id' => 'cf_pay_999',
             'total_amount' => 210.00,
         ]);
 
@@ -452,12 +488,16 @@ class DigitalCafeLifecycleTest extends TestCase
             'total_payable' => 210.00,
         ]);
 
-        // Create a pending payment transaction that the webhook will update
+        // Create a pending payment transaction that the webhook will update.
+        // A pending transaction has no gateway payment id yet — the gateway
+        // only reports it on success.
         PaymentTransaction::factory()->create([
             'booking_id' => $booking->id,
             'quotation_id' => $quotation->id,
             'gateway_order_id' => 'cf_order_123',
+            'gateway_payment_id' => null,
             'amount' => 210.00,
+            'currency' => 'INR',
             'status' => PaymentTransaction::STATUS_PENDING,
             'idempotency_key' => 'pay-webhook-test-1',
         ]);
@@ -520,6 +560,7 @@ class DigitalCafeLifecycleTest extends TestCase
             'status' => 'payment_pending',
             'payment_status' => 'pending_review',
             'cashfree_order_id' => 'cf_order_123',
+            'payment_id' => 'cf_pay_999',
             'total_amount' => 210.00,
         ]);
 
@@ -527,6 +568,9 @@ class DigitalCafeLifecycleTest extends TestCase
         PaymentTransaction::factory()->create([
             'booking_id' => $booking->id,
             'gateway_order_id' => 'cf_order_123',
+            'gateway_payment_id' => null,
+            'amount' => 210.00,
+            'currency' => 'INR',
             'status' => PaymentTransaction::STATUS_PENDING,
             'idempotency_key' => 'pay-dup-test-1',
         ]);
@@ -823,12 +867,15 @@ class DigitalCafeLifecycleTest extends TestCase
         $operator = $this->operator();
         $customer = $this->customer();
         $service = $this->service();
+        $pricing = $this->acceptedPricing($service);
 
         $booking = Booking::factory()->create([
             'user_id' => $customer->id,
             'service_id' => $service->id,
             'status' => 'completed',
             'payment_status' => 'paid',
+            'total_amount' => $pricing['total_payable'],
+            'quotation_snapshot' => json_encode($pricing),
         ]);
 
         OperatorBooking::factory()->create([
@@ -933,12 +980,15 @@ class DigitalCafeLifecycleTest extends TestCase
         $operator = $this->operator();
         $customer = $this->customer();
         $service = $this->service();
+        $pricing = $this->acceptedPricing($service);
 
         $booking = Booking::factory()->create([
             'user_id' => $customer->id,
             'service_id' => $service->id,
             'status' => 'completed',
             'payment_status' => 'paid',
+            'total_amount' => $pricing['total_payable'],
+            'quotation_snapshot' => json_encode($pricing),
         ]);
 
         OperatorBooking::factory()->create([

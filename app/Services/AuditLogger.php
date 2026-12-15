@@ -40,21 +40,7 @@ class AuditLogger
         ?Model $actor = null,
     ): ?AuditLog {
         try {
-            [$actorType, $actorId, $actorName] = $this->resolveActor($actor);
-
-            return AuditLog::create([
-                'actor_type' => $actorType,
-                'actor_id' => $actorId,
-                'actor_name' => $actorName,
-                'action' => $action,
-                'subject_type' => $subject ? $subject::class : null,
-                'subject_id' => $subject?->getKey(),
-                'booking_id' => $this->resolveBookingId($subject),
-                'description' => mb_substr($description, 0, 1000),
-                'meta' => $this->sanitize($meta),
-                'ip_address' => app()->runningInConsole() ? null : request()->ip(),
-                'created_at' => now(),
-            ]);
+            return $this->logStrict($action, $subject, $description, $meta, $actor);
         } catch (\Throwable $exception) {
             // Auditing must never break the business operation it records.
             Log::warning('Audit log write failed.', [
@@ -64,6 +50,37 @@ class AuditLogger
 
             return null;
         }
+    }
+
+    /**
+     * Write an audit entry and let a failure surface to the caller.
+     *
+     * Deletion evidence must never be best-effort. When the audit row
+     * cannot be written, the deletion must not be reported as complete, so
+     * the failure is re-thrown instead of being swallowed.
+     */
+    public function logStrict(
+        string $action,
+        ?Model $subject = null,
+        string $description = '',
+        array $meta = [],
+        ?Model $actor = null,
+    ): AuditLog {
+        [$actorType, $actorId, $actorName] = $this->resolveActor($actor);
+
+        return AuditLog::create([
+            'actor_type' => $actorType,
+            'actor_id' => $actorId,
+            'actor_name' => $actorName,
+            'action' => $action,
+            'subject_type' => $subject ? $subject::class : null,
+            'subject_id' => $subject?->getKey(),
+            'booking_id' => $this->resolveBookingId($subject),
+            'description' => mb_substr($description, 0, 1000),
+            'meta' => $this->sanitize($meta),
+            'ip_address' => app()->runningInConsole() ? null : request()->ip(),
+            'created_at' => now(),
+        ]);
     }
 
     /**

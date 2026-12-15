@@ -6,6 +6,7 @@ use App\Models\Booking;
 use App\Models\DocumentReplacement;
 use App\Models\Operator;
 use App\Models\OperatorBooking;
+use App\Services\BookingAttachmentService;
 use App\Services\BookingNotificationService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\QueryException;
@@ -19,7 +20,10 @@ use Illuminate\Validation\ValidationException;
 
 class OperatorController extends Controller
 {
-    public function __construct(protected BookingNotificationService $notificationService) {}
+    public function __construct(
+        protected BookingNotificationService $notificationService,
+        protected BookingAttachmentService $attachmentService,
+    ) {}
 
     // Show login form
     public function login(): View
@@ -107,9 +111,14 @@ class OperatorController extends Controller
             ->limit(10)
             ->get();
 
-        // Pending document replacements for this operator to review
+        // Pending document replacements for this operator to review. The queue
+        // is limited to the bookings this operator currently works, so no
+        // other customer's documents or notes leak into the dashboard.
         $pendingReplacements = DocumentReplacement::with(['booking', 'originalDocument', 'booking.service', 'booking.user'])
             ->whereIn('status', ['staged', 'under_review'])
+            ->whereHas('booking.operatorAssignments', function ($assignments) use ($operatorId): void {
+                $assignments->live()->where('operator_id', $operatorId);
+            })
             ->orderBy('created_at')
             ->get();
 
@@ -252,10 +261,12 @@ class OperatorController extends Controller
             'proof_image' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
         ]);
 
-        $path = $request->file('proof_image')->store('booking_proofs', 'public');
+        // The proof is encrypted at rest and bound to the booking as a
+        // document, so it is only reachable through an authorized, signed
+        // download route.
+        $this->attachmentService->storeProofOfWork($booking, $validated['proof_image']);
 
         $booking->update([
-            'proof_image' => $path,
             'proof_status' => 'pending',
             'proof_submitted_at' => now(),
             'status' => 'completion_review',

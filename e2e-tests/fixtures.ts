@@ -29,6 +29,7 @@ export const test = base.extend<{
   adminQuotationPage: AdminQuotationPage;
   operatorTaskPage: OperatorTaskPage;
   settlementPage: SettlementPage;
+  qaRateLimiterReset: void;
 }>({
   catalogPage: async ({ page }, use) => {
     await use(new ServiceCatalogPage(page));
@@ -54,15 +55,24 @@ export const test = base.extend<{
   settlementPage: async ({ page }, use) => {
     await use(new SettlementPage(page));
   },
-});
 
-// Production rate limits are keyed per user (and per IP for anonymous
-// endpoints), so a suite that runs several flows inside one minute trips
-// anti-abuse limits that are unrelated to the behaviour under test. Every
-// test therefore starts from an empty rate-limiter state in the disposable
-// QA runtime.
-test.beforeEach(() => {
-  resetQaRateLimiters();
+  // Production rate limits are keyed per user (and per IP for anonymous
+  // endpoints), so a suite that runs several flows inside one minute trips
+  // anti-abuse limits that are unrelated to the behaviour under test. Every
+  // test therefore starts from an empty rate-limiter state in the disposable
+  // QA runtime.
+  //
+  // This has to be an auto fixture, not a `test.beforeEach` hook: a
+  // top-level hook in this shared module is registered against the first
+  // spec file that imports it, because Node caches the module and the later
+  // files never re-register the hook. Those files would then run with the
+  // rate-limit counters left over from the previous file and fail with a
+  // misleading HTTP 429. An auto fixture belongs to the shared `test`
+  // object, so it runs for every test in every spec file.
+  qaRateLimiterReset: [async ({}, use) => {
+    resetQaRateLimiters();
+    await use();
+  }, { auto: true }],
 });
 
 export { expect } from '@playwright/test';

@@ -85,7 +85,7 @@ class SlaService
             'due_at' => $dueAt,
             'is_breached' => $isBreached,
             'breached_at' => $isBreached ? $occurredAt : null,
-            'duration_minutes' => $occurredAt->diffInMinutes($booking->created_at),
+            'duration_minutes' => $this->elapsedMinutesSinceBookingCreation($booking, $occurredAt),
             'sla_minutes' => $slaMinutes,
             'notes' => null,
         ]);
@@ -102,6 +102,24 @@ class SlaService
         }
 
         return $slaEvent;
+    }
+
+    /**
+     * Elapsed minutes between the booking creation and the SLA event.
+     *
+     * The value is stored in an unsigned integer column, so it must never be
+     * negative. An event that predates the booking (for example imported
+     * history) is reported as zero elapsed minutes.
+     */
+    private function elapsedMinutesSinceBookingCreation(Booking $booking, Carbon $occurredAt): int
+    {
+        $createdAt = $booking->created_at;
+
+        if ($createdAt === null) {
+            return 0;
+        }
+
+        return (int) max(0, $createdAt->diffInMinutes($occurredAt));
     }
 
     /**

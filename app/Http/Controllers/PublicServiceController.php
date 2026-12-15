@@ -555,6 +555,7 @@ class PublicServiceController extends Controller
         $paymentScreenshotUrl = null;
         $canSubmitRequest = false;
         $canViewReplacementDocuments = false;
+        $requiresQuote = false;
 
         if ($code) {
             $booking = Booking::with([
@@ -566,6 +567,11 @@ class PublicServiceController extends Controller
             ])->where('tracking_code', $code)->first();
 
             if ($booking) {
+                // A booking without a confirmed charge is still being quoted:
+                // there is no amount to pay and no payment evidence to upload.
+                $requiresQuote = $booking->total_amount === null
+                    || $booking->service?->requiresManualQuote() === true;
+
                 $paymentQr = $this->generateDemoQr($booking);
                 $canUploadPaymentScreenshot = $this->isBookingOwner($booking)
                     && $this->paymentScreenshotService->canUpload($booking);
@@ -588,7 +594,8 @@ class PublicServiceController extends Controller
             'canUploadPaymentScreenshot',
             'canSubmitRequest',
             'paymentScreenshotUrl',
-            'canViewReplacementDocuments'
+            'canViewReplacementDocuments',
+            'requiresQuote'
         ));
     }
 
@@ -647,7 +654,13 @@ class PublicServiceController extends Controller
 
     protected function generateDemoQr(Booking $booking): ?string
     {
-        $amount = number_format((float) ($booking->total_amount ?? 0), 2, '.', '');
+        // A booking without a confirmed charge has no amount to pay, so no
+        // payment QR is generated for it.
+        if ($booking->total_amount === null) {
+            return null;
+        }
+
+        $amount = number_format((float) $booking->total_amount, 2, '.', '');
         $payload = 'upi://pay?pa=demo@upi&pn=Digital%20Cafe&am='.$amount.'&cu=INR&tn='.urlencode('ServiceHub '.$booking->tracking_code);
 
         try {

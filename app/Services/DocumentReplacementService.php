@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\Log;
 class DocumentReplacementService
 {
     public function __construct(
-        protected DocumentService $documentService
+        protected DocumentService $documentService,
+        protected DocumentDeletionService $deletionService,
     ) {}
 
     /**
@@ -109,10 +110,13 @@ class DocumentReplacementService
         return DB::transaction(function () use ($replacement) {
             $originalDocument = $replacement->originalDocument;
 
-            // Delete the old encrypted file
+            // Delete the old encrypted file and record the deletion evidence
+            // before the row is repointed at the replacement bytes.
             if ($this->documentService->exists($originalDocument->file_path)) {
                 $this->documentService->delete($originalDocument->file_path);
             }
+
+            $this->deletionService->recordReplacement($originalDocument, $replacement);
 
             // Update original document with new file info
             $originalDocument->update([
@@ -153,31 +157,45 @@ class DocumentReplacementService
     }
 
     /**
-     * Get all pending replacements for operator review.
+     * Get the pending replacements an operator is responsible for.
+     *
+     * The queue is scoped to bookings the operator currently holds a live
+     * assignment for, so one operator can never enumerate another operator's
+     * customers, tracking codes or citizen notes.
      */
-    public function getPendingReplacementsForOperator(): Collection
+    public function getPendingReplacementsForOperator(?int $operatorId = null): Collection
     {
-        return DocumentReplacement::with(['booking', 'originalDocument', 'booking.service', 'booking.user'])
-            ->whereIn('status', ['staged', 'under_review'])
+        $query = DocumentReplacement::with(['booking', 'originalDocument', 'booking.service', 'booking.user'])
+            ->whereIn('status', ['staged', 'under_review']);
+
+        if ($operatorId !== null) {
+            $query->whereHas('booking.operatorAssignments', function ($assignments) use ($operatorId): void {
+                $assignments->live()->where('operator_id', $operatorId);
+            });
+        }
+
+        return $query
             ->orderBy('created_at')
             ->get();
     }
 
     /**
      * Cancel a staged replacement (by citizen before review).
+     *
+     * The staged bytes are removed, the row is kept as a tombstone, and the
+     * deletion is recorded in the audit trail.
      */
-    public function cancelReplacement(DocumentReplacement $replacement): bool
+    public function cancelReplacement(DocumentReplacement $replacement, ?User $actor = null): bool
     {
         if (! $replacement->isPending()) {
             throw new \RuntimeException('Cannot cancel a reviewed replacement');
         }
 
-        // Delete the staged encrypted file
-        if ($this->documentService->exists($replacement->encrypted_path)) {
-            $this->documentService->delete($replacement->encrypted_path);
-        }
-
-        $replacement->delete();
+        $this->deletionService->deleteReplacement(
+            $replacement,
+            $actor,
+            'customer_erasure'
+        );
 
         Log::info('Document replacement cancelled by citizen', [
             'replacement_id' => $replacement->id,

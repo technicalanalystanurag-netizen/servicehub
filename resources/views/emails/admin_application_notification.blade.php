@@ -38,7 +38,7 @@
                 <tr><th>Application Date & Time</th><td>{{ $booking->booking_date }} {{ $booking->booking_time }}</td></tr>
                 <tr><th>Order Status</th><td><span class="status-badge status-pending">{{ ucfirst(str_replace('_', ' ', $booking->status)) }}</span></td></tr>
                 <tr><th>Service Charge</th><td>{{ $booking->total_amount !== null ? '₹'.number_format((float) $booking->total_amount, 2) : 'To be confirmed after review' }}</td></tr>
-                <tr><th>Official Fee</th><td>Paid directly to government portal (varies by service)</td></tr>
+                <tr><th>Official Fee</th><td>Collected with the payment and tracked separately (varies by service)</td></tr>
             </table>
 
             <div style="margin-top: 20px;">

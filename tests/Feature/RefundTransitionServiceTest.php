@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\Booking;
+use App\Models\Quotation;
 use App\Models\Refund;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\BookingNotificationService;
+use App\Services\RefundBasisService;
 use App\Services\RefundTransitionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
@@ -26,7 +28,11 @@ class RefundTransitionServiceTest extends TestCase
     {
         parent::setUp();
 
-        $this->service = new RefundTransitionService(new AuditLogger, new BookingNotificationService);
+        $this->service = new RefundTransitionService(
+            new AuditLogger,
+            new BookingNotificationService,
+            new RefundBasisService
+        );
         $this->admin = User::factory()->create(['role' => 'admin']);
         $this->customer = User::factory()->create(['role' => 'customer']);
     }
@@ -63,12 +69,7 @@ class RefundTransitionServiceTest extends TestCase
     #[Test]
     public function admin_can_approve_refund(): void
     {
-        $booking = Booking::factory()->create([
-            'status' => 'pending',
-            'user_id' => $this->customer->id,
-            'payment_status' => 'paid',
-            'total_amount' => 100.00,
-        ]);
+        $booking = $this->bookingWithAcceptedPricing();
 
         $refund = Refund::factory()->create([
             'booking_id' => $booking->id,
@@ -85,6 +86,91 @@ class RefundTransitionServiceTest extends TestCase
         $this->assertSame('approved', $result->status);
         $this->assertNotNull($result->approved_at);
         $this->assertSame($this->admin->id, $result->approved_by);
+    }
+
+    #[Test]
+    public function approval_is_refused_without_an_accepted_pricing_snapshot(): void
+    {
+        // A bare booking total is not a refundable basis: it may contain the
+        // government fee and was never accepted by the customer as a
+        // refundable amount.
+        $booking = Booking::factory()->create([
+            'status' => 'pending',
+            'user_id' => $this->customer->id,
+            'payment_status' => 'paid',
+            'total_amount' => 100.00,
+            'quotation_snapshot' => null,
+        ]);
+
+        // The booking observer auto-accepts a quotation for every fixed-price
+        // service, so the quote has to be demoted before the booking really
+        // has no accepted pricing basis.
+        Quotation::where('booking_id', $booking->id)->update(['status' => Quotation::STATUS_DRAFT]);
+        $booking->update(['quotation_snapshot' => null, 'quotation_id' => null]);
+
+        $refund = Refund::factory()->create([
+            'booking_id' => $booking->id,
+            'status' => RefundTransitionService::STATUS_UNDER_REVIEW,
+            'refund_amount' => 100.00,
+        ]);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->service->transition(
+            $refund,
+            RefundTransitionService::STATUS_APPROVED,
+            $this->admin
+        );
+    }
+
+    #[Test]
+    public function approval_cannot_exceed_the_refundable_cafe_basis(): void
+    {
+        // The government fee is collected on behalf of a third party, so it
+        // is never refundable even though it is part of the captured total.
+        $booking = $this->bookingWithAcceptedPricing(governmentFee: 40.00, cafeCharge: 60.00);
+
+        $refund = Refund::factory()->create([
+            'booking_id' => $booking->id,
+            'status' => RefundTransitionService::STATUS_UNDER_REVIEW,
+            'refund_amount' => 80.00,
+        ]);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->service->transition(
+            $refund,
+            RefundTransitionService::STATUS_APPROVED,
+            $this->admin
+        );
+    }
+
+    /**
+     * Create a paid booking whose accepted pricing snapshot pins the
+     * refundable Digital Cafe basis.
+     */
+    private function bookingWithAcceptedPricing(
+        float $governmentFee = 0.00,
+        float $cafeCharge = 100.00
+    ): Booking {
+        $booking = Booking::factory()->create([
+            'status' => 'pending',
+            'user_id' => $this->customer->id,
+            'payment_status' => 'paid',
+            'total_amount' => $governmentFee + $cafeCharge,
+        ]);
+
+        $booking->update([
+            'quotation_snapshot' => json_encode([
+                'government_fee' => $governmentFee,
+                'cafe_service_charge' => $cafeCharge,
+                'additional_charges' => 0.00,
+                'tax_amount' => 0.00,
+                'discount_amount' => 0.00,
+                'total_payable' => $governmentFee + $cafeCharge,
+                'currency' => 'INR',
+            ]),
+        ]);
+
+        return $booking->fresh();
     }
 
     #[Test]

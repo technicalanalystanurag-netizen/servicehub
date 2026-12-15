@@ -56,6 +56,8 @@ class Booking extends Model
 
     public const PAYMENT_STATUS_FAILED = 'failed';
 
+    public const PAYMENT_STATUS_EXPIRED = 'expired';
+
     public const PAYMENT_STATUS_CANCELLED = 'cancelled';
 
     public const PAYMENT_STATUS_PARTIALLY_REFUNDED = 'partially_refunded';
@@ -73,6 +75,7 @@ class Booking extends Model
         self::PAYMENT_STATUS_PROCESSING,
         self::PAYMENT_STATUS_PAID,
         self::PAYMENT_STATUS_FAILED,
+        self::PAYMENT_STATUS_EXPIRED,
         self::PAYMENT_STATUS_CANCELLED,
         self::PAYMENT_STATUS_PARTIALLY_REFUNDED,
         self::PAYMENT_STATUS_REFUNDED,

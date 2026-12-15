@@ -11,6 +11,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ServiceController extends Controller
 {
@@ -190,7 +191,7 @@ class ServiceController extends Controller
 
     private function validated(Request $request, bool $requireCover): array
     {
-        return $request->validate([
+        $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'hindi_name' => ['nullable', 'string', 'max:255'],
             'slug' => [
@@ -252,6 +253,36 @@ class ServiceController extends Controller
             'gallery_images' => ['nullable', 'array', 'max:3'],
             'gallery_images.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
+
+        $service = $request->route('service');
+
+        if ($this->resolvePricingType($validated, $service) === 'fixed' && $validated['request_mode'] === 'manual_quote') {
+            throw ValidationException::withMessages([
+                'request_mode' => 'A fixed price service cannot require a manual quote. Keep one pricing mode.',
+            ]);
+        }
+
+        return $validated;
+    }
+
+    /**
+     * Resolve the single pricing mode a service may carry.
+     *
+     * The admin form only submits a request flow, so a manual quote request
+     * resolves to manual quote pricing. A fixed price submitted together with
+     * a manual quote request is rejected instead of being stored.
+     */
+    private function resolvePricingType(array $validated, ?Service $service): string
+    {
+        if (($validated['pricing_type'] ?? null) !== null) {
+            return $validated['pricing_type'];
+        }
+
+        if ($validated['request_mode'] === 'manual_quote') {
+            return 'manual_quote';
+        }
+
+        return $service?->pricing_type ?? 'fixed';
     }
 
     private function serviceAttributes(Request $request, array $validated, ?Service $service = null): array
@@ -302,13 +333,17 @@ class ServiceController extends Controller
             'is_featured' => $request->boolean('is_featured'),
             // These enum columns are NOT NULL with a database default. Keep the
             // existing value when the form does not submit them, otherwise the
-            // update fails with a constraint violation.
-            'pricing_type' => $validated['pricing_type'] ?? $service?->pricing_type ?? 'fixed',
+            // update fails with a constraint violation. A manual quote request
+            // always resolves to a manual quote pricing mode so the service
+            // never carries two conflicting pricing modes at once.
+            'pricing_type' => $this->resolvePricingType($validated, $service),
             'tax_jurisdiction' => $validated['tax_jurisdiction'] ?? null,
             'tax_treatment_type' => $validated['tax_treatment_type'] ?? $service?->tax_treatment_type ?? 'not_applicable',
             'tax_rate' => $validated['tax_rate'] ?? null,
             'tax_effective_date' => $validated['tax_effective_date'] ?? null,
-            'discount_eligible' => $request->boolean('discount_eligible'),
+            'discount_eligible' => $request->has('discount_eligible')
+                ? $request->boolean('discount_eligible')
+                : (bool) ($service?->discount_eligible ?? false),
             'operator_earning_rule' => $validated['operator_earning_rule'] ?? $service?->operator_earning_rule ?? 'percentage_of_cafe_charge',
             'operator_earning_value' => $validated['operator_earning_value'] ?? $service?->operator_earning_value,
             'refund_policy' => $validated['refund_policy'] ?? $service?->refund_policy ?? 'full_before_assignment',

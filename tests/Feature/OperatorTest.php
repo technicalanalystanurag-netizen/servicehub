@@ -234,6 +234,30 @@ class OperatorTest extends TestCase
     }
 
     #[Test]
+    public function operator_task_form_controls_have_programmatic_labels(): void
+    {
+        $operator = $this->createApprovedOperator();
+        $booking = Booking::factory()->create(['status' => 'in_progress']);
+        $booking->operatorAssignments()->create([
+            'operator_id' => $operator->id,
+            'status' => 'in_progress',
+        ]);
+
+        $response = $this->withSession([
+            'operator_id' => $operator->id,
+            'operator_name' => $operator->name,
+        ])->get(route('operator.task', $booking));
+
+        $response->assertOk();
+        $response->assertSee('for="operator_task_status"', false);
+        $response->assertSee('id="operator_task_status"', false);
+        $response->assertSee('for="operator_task_remarks"', false);
+        $response->assertSee('id="operator_task_remarks"', false);
+        $response->assertSee('for="operator_task_proof"', false);
+        $response->assertSee('id="operator_task_proof"', false);
+    }
+
+    #[Test]
     public function operator_cannot_access_another_operators_task(): void
     {
         $operator1 = Operator::factory()->create([

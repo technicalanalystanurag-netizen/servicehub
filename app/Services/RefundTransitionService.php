@@ -81,7 +81,8 @@ class RefundTransitionService
 
     public function __construct(
         protected AuditLogger $audit,
-        protected BookingNotificationService $notificationService
+        protected BookingNotificationService $notificationService,
+        protected RefundBasisService $refundBasisService
     ) {}
 
     public function canTransition(Refund $refund, string $toStatus, ?User $actor = null, ?string $reason = null): bool
@@ -200,7 +201,13 @@ class RefundTransitionService
                 ]
             );
 
-            $this->notifyTransition($lockedRefund, $fromStatus, $toStatus, $actor, $reason, $note);
+            // Customer notifications are sent only after the transition is
+            // durably committed. A rolled back transaction must never leave a
+            // "refund processed" email behind, and a retry must not produce a
+            // second email for a transition that never landed.
+            DB::afterCommit(function () use ($lockedRefund, $fromStatus, $toStatus, $actor, $reason, $note): void {
+                $this->notifyTransition($lockedRefund, $fromStatus, $toStatus, $actor, $reason, $note);
+            });
 
             Log::info('Refund transitioned', [
                 'refund_id' => $lockedRefund->id,
@@ -232,9 +239,15 @@ class RefundTransitionService
                 if ($refund->refund_amount <= 0) {
                     return false;
                 }
-                // Cannot exceed captured amount
-                $capturedAmount = $booking?->total_amount ?? 0;
-                if ($refund->refund_amount > $capturedAmount) {
+                // Cannot exceed the refundable Digital Cafe basis. The
+                // government fee is collected on behalf of a third party and
+                // is never refundable, so the captured booking total is not
+                // the approval ceiling.
+                $refundableBasis = $booking ? $this->refundBasisService->refundableAmount($booking) : null;
+                if ($refundableBasis === null) {
+                    return false;
+                }
+                if ($refund->refund_amount > $refundableBasis) {
                     return false;
                 }
 
@@ -287,11 +300,20 @@ class RefundTransitionService
     ): void {
         $booking = $refund->booking;
 
+        // The refund and its target status are the stable identity of this
+        // customer notification, so a replayed transition that resolves to the
+        // same refund outcome cannot deliver a second email.
+        $idempotencyKey = 'refund:'.$refund->id.':'.$toStatus;
+
         switch ($toStatus) {
             case self::STATUS_APPROVED:
                 if ($booking && $booking->customer_email) {
                     $this->notificationService->sendCustomerStatusUpdate(
-                        $booking, $fromStatus, $toStatus, $note ?? 'Your refund request has been approved.'
+                        $booking,
+                        $fromStatus,
+                        $toStatus,
+                        $note ?? 'Your refund request has been approved.',
+                        $idempotencyKey
                     );
                 }
                 break;
@@ -299,7 +321,11 @@ class RefundTransitionService
             case self::STATUS_REJECTED:
                 if ($booking && $booking->customer_email) {
                     $this->notificationService->sendCustomerStatusUpdate(
-                        $booking, $fromStatus, $toStatus, $reason ?? 'Your refund request was rejected.'
+                        $booking,
+                        $fromStatus,
+                        $toStatus,
+                        $reason ?? 'Your refund request was rejected.',
+                        $idempotencyKey
                     );
                 }
                 break;
@@ -308,7 +334,11 @@ class RefundTransitionService
             case self::STATUS_PARTIALLY_REFUNDED:
                 if ($booking && $booking->customer_email) {
                     $this->notificationService->sendCustomerStatusUpdate(
-                        $booking, $fromStatus, $toStatus, $note ?? 'Your refund has been processed.'
+                        $booking,
+                        $fromStatus,
+                        $toStatus,
+                        $note ?? 'Your refund has been processed.',
+                        $idempotencyKey
                     );
                 }
                 break;
@@ -316,7 +346,11 @@ class RefundTransitionService
             case self::STATUS_FAILED:
                 if ($booking && $booking->customer_email) {
                     $this->notificationService->sendCustomerStatusUpdate(
-                        $booking, $fromStatus, $toStatus, $reason ?? 'Your refund could not be processed.'
+                        $booking,
+                        $fromStatus,
+                        $toStatus,
+                        $reason ?? 'Your refund could not be processed.',
+                        $idempotencyKey
                     );
                 }
                 break;
@@ -333,8 +367,8 @@ class RefundTransitionService
             self::STATUS_UNDER_REVIEW => 'refund_under_review',
             self::STATUS_APPROVED => 'refund_approved',
             self::STATUS_PROCESSING => 'refund_processing',
-            self::STATUS_REFUNDED => 'refund_completed',
-            self::STATUS_PARTIALLY_REFUNDED => 'refund_partially_refunded',
+            self::STATUS_REFUNDED => 'refunded',
+            self::STATUS_PARTIALLY_REFUNDED => 'partially_refunded',
             self::STATUS_REJECTED => 'refund_rejected',
             self::STATUS_FAILED => 'refund_failed',
             self::STATUS_NOT_APPLICABLE => 'refund_not_applicable',

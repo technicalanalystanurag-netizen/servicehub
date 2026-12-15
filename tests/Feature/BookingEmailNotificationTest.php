@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Mail\AdminBookingNotification;
 use App\Mail\BookingStatusUpdatedMail;
 use App\Models\Booking;
+use App\Models\Quotation;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\BookingNotificationService;
+use Illuminate\Contracts\Mail\Mailer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Mail;
@@ -198,6 +200,45 @@ class BookingEmailNotificationTest extends TestCase
     }
 
     #[Test]
+    public function all_quotation_notification_templates_render_successfully(): void
+    {
+        config([
+            'mail.default' => 'array',
+            'services.admin_notifications.email' => 'admin@example.test',
+        ]);
+
+        $booking = Booking::factory()->create([
+            'customer_email' => 'customer@example.test',
+            'tracking_code' => 'TDP-TEST-QUOTATION-MAIL',
+        ]);
+        $quotation = Quotation::factory()->create([
+            'booking_id' => $booking->id,
+            'customer_id' => $booking->user_id,
+        ]);
+
+        $notifications = $this->app->make(BookingNotificationService::class);
+        $results = [
+            $notifications->sendQuotationPrepared($booking, $quotation),
+            $notifications->sendQuotationAccepted($booking, $quotation),
+            $notifications->sendQuotationDeclined($booking, $quotation),
+            $notifications->sendQuotationClarificationRequested($booking, $quotation, 'Please clarify the scope.'),
+        ];
+
+        $this->assertSame(
+            ['sent', 'sent', 'sent', 'sent'],
+            array_column($results, 'status'),
+        );
+
+        foreach (['quotation_prepared', 'quotation_accepted', 'quotation_declined', 'quotation_clarification'] as $eventType) {
+            $this->assertDatabaseHas('notification_logs', [
+                'booking_id' => $booking->id,
+                'event_type' => $eventType,
+                'delivery_status' => 'sent',
+            ]);
+        }
+    }
+
+    #[Test]
     public function admin_status_change_sends_customer_status_update_email(): void
     {
         Mail::fake();
@@ -282,5 +323,67 @@ class BookingEmailNotificationTest extends TestCase
         ])->assertRedirect();
 
         Mail::assertNotSent(BookingStatusUpdatedMail::class);
+    }
+
+    #[Test]
+    public function work_started_notification_uses_the_status_mail_argument_order(): void
+    {
+        Mail::fake();
+
+        $booking = Booking::factory()->create([
+            'customer_email' => 'customer@example.test',
+            'status' => 'approved',
+            'estimated_completion_at' => now()->addDay(),
+        ]);
+        $booking->update(['status' => 'in_progress']);
+
+        $result = $this->app->make(BookingNotificationService::class)->sendWorkStarted($booking, 'approved');
+
+        $this->assertSame('sent', $result['status']);
+        $sent = Mail::sent(BookingStatusUpdatedMail::class);
+        $this->assertCount(1, $sent);
+        $mail = $sent->first();
+        $this->assertSame($booking->id, $mail->booking->id);
+        $this->assertSame('approved', $mail->oldStatus);
+        $this->assertSame('in_progress', $mail->newStatus);
+        $this->assertStringContainsString('Estimated completion time', $mail->note);
+        $this->assertDatabaseHas('notification_logs', [
+            'booking_id' => $booking->id,
+            'event_type' => 'booking_work_started',
+            'delivery_status' => 'sent',
+        ]);
+    }
+
+    #[Test]
+    public function work_started_notification_contains_type_errors_and_records_the_failed_delivery(): void
+    {
+        $booking = Booking::factory()->create([
+            'customer_email' => 'customer@example.test',
+            'status' => 'in_progress',
+            'estimated_completion_at' => now()->addDay(),
+        ]);
+
+        $mailer = \Mockery::mock(Mailer::class);
+        $mailer->shouldReceive('to')
+            ->once()
+            ->with('customer@example.test')
+            ->andReturnSelf();
+        $mailer->shouldReceive('send')
+            ->once()
+            ->andThrow(new \TypeError('Simulated mailer type error.'));
+        Mail::shouldReceive('mailer')
+            ->once()
+            ->andReturn($mailer);
+
+        $result = $this->app->make(BookingNotificationService::class)->sendWorkStarted($booking);
+
+        $this->assertSame('failed', $result['status']);
+        $this->assertSame('Simulated mailer type error.', $result['error']);
+        $this->assertDatabaseHas('notification_logs', [
+            'booking_id' => $booking->id,
+            'event_type' => 'booking_work_started',
+            'delivery_status' => 'failed',
+            'error_details' => 'Simulated mailer type error.',
+        ]);
     }
 }

@@ -2,7 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Booking;
+use App\Models\BookingStatusHistory;
+use App\Models\BusinessLedgerEntry;
+use App\Models\PaymentTransaction;
 use App\Services\CashfreeService;
 use Cashfree\PGWebhookEvent;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -53,17 +57,29 @@ class PaymentControllerWebhookTest extends TestCase
             'total_amount' => 100.00,
         ]);
 
+        $snapshot = json_decode((string) $booking->quotation_snapshot, true);
+        $amount = (float) ($snapshot['total_payable'] ?? $booking->total_amount);
+
+        PaymentTransaction::factory()->create([
+            'booking_id' => $booking->id,
+            'gateway_order_id' => 'cf_order_123',
+            'gateway_payment_id' => null,
+            'amount' => $amount,
+            'currency' => 'INR',
+            'status' => PaymentTransaction::STATUS_PENDING,
+        ]);
+
         $this->mockWebhook([
             'type' => 'PAYMENT_SUCCESS_WEBHOOK',
             'data' => [
                 'order' => [
                     'order_id' => 'cf_order_123',
-                    'order_amount' => 100.00,
+                    'order_amount' => $amount,
                     'order_currency' => 'INR',
                 ],
                 'payment' => [
                     'cf_payment_id' => 'cf_pay_999',
-                    'payment_amount' => 100.00,
+                    'payment_amount' => $amount,
                     'payment_currency' => 'INR',
                 ],
             ],
@@ -122,6 +138,15 @@ class PaymentControllerWebhookTest extends TestCase
             'total_amount' => 100.00,
         ]);
 
+        PaymentTransaction::factory()->create([
+            'booking_id' => $booking->id,
+            'gateway_order_id' => 'cf_order_mismatch',
+            'gateway_payment_id' => null,
+            'amount' => 100.00,
+            'currency' => 'INR',
+            'status' => PaymentTransaction::STATUS_PENDING,
+        ]);
+
         $this->mockWebhook([
             'type' => 'PAYMENT_SUCCESS_WEBHOOK',
             'data' => [
@@ -143,10 +168,79 @@ class PaymentControllerWebhookTest extends TestCase
             'x-webhook-timestamp' => now()->timestamp,
         ])->assertStatus(200);
 
+        $this->assertDatabaseHas('bookings', [
+            'id' => $booking->id,
+            'payment_status' => 'reconciliation_required',
+        ]);
         $this->assertDatabaseMissing('bookings', [
             'id' => $booking->id,
             'payment_status' => 'paid',
         ]);
+    }
+
+    #[Test]
+    public function duplicate_success_webhook_does_not_clear_reconciliation_or_duplicate_ledger_entries(): void
+    {
+        $booking = Booking::factory()->create([
+            'status' => 'pending',
+            'payment_status' => 'pending_review',
+            'cashfree_order_id' => 'cf_order_replayed',
+            'total_amount' => 100.00,
+        ]);
+
+        $snapshot = json_decode((string) $booking->quotation_snapshot, true);
+        $amount = (float) ($snapshot['total_payable'] ?? $booking->total_amount);
+
+        PaymentTransaction::factory()->create([
+            'booking_id' => $booking->id,
+            'gateway_order_id' => 'cf_order_replayed',
+            'gateway_payment_id' => null,
+            'amount' => $amount,
+            'currency' => 'INR',
+            'status' => PaymentTransaction::STATUS_PENDING,
+        ]);
+
+        $payload = [
+            'type' => 'PAYMENT_SUCCESS_WEBHOOK',
+            'data' => [
+                'order' => [
+                    'order_id' => 'cf_order_replayed',
+                    'order_amount' => $amount,
+                    'order_currency' => 'INR',
+                ],
+                'payment' => [
+                    'cf_payment_id' => 'cf_pay_replayed',
+                    'payment_amount' => $amount,
+                    'payment_currency' => 'INR',
+                ],
+            ],
+        ];
+
+        $this->mockWebhook($payload);
+        $this->postJson('/payment/webhook', [], [
+            'x-webhook-signature' => 'sig',
+            'x-webhook-timestamp' => now()->timestamp,
+        ])->assertOk();
+
+        $ledgerCount = BusinessLedgerEntry::where('booking_id', $booking->id)->count();
+        $this->assertGreaterThan(0, $ledgerCount);
+
+        $booking->update(['payment_status' => Booking::PAYMENT_STATUS_RECONCILIATION_REQUIRED]);
+
+        $this->mockWebhook($payload);
+        $this->postJson('/payment/webhook', [], [
+            'x-webhook-signature' => 'sig',
+            'x-webhook-timestamp' => now()->timestamp,
+        ])->assertOk();
+
+        $this->assertSame(
+            Booking::PAYMENT_STATUS_RECONCILIATION_REQUIRED,
+            $booking->fresh()->payment_status
+        );
+        $this->assertSame(
+            $ledgerCount,
+            BusinessLedgerEntry::where('booking_id', $booking->id)->count()
+        );
     }
 
     #[Test]
@@ -181,6 +275,60 @@ class PaymentControllerWebhookTest extends TestCase
     }
 
     #[Test]
+    public function payment_failure_webhook_does_not_downgrade_reconciliation_required(): void
+    {
+        $booking = Booking::factory()->create([
+            'status' => 'pending',
+            'payment_status' => Booking::PAYMENT_STATUS_RECONCILIATION_REQUIRED,
+            'cashfree_order_id' => 'cf_order_reconcile_failure',
+        ]);
+
+        $this->mockWebhook([
+            'type' => 'PAYMENT_FAILED_WEBHOOK',
+            'data' => [
+                'order' => ['order_id' => 'cf_order_reconcile_failure'],
+            ],
+        ]);
+
+        $this->postJson('/payment/webhook', [], [
+            'x-webhook-signature' => 'sig',
+            'x-webhook-timestamp' => now()->timestamp,
+        ])->assertOk();
+
+        $this->assertSame(
+            Booking::PAYMENT_STATUS_RECONCILIATION_REQUIRED,
+            $booking->fresh()->payment_status
+        );
+    }
+
+    #[Test]
+    public function order_expiry_webhook_does_not_downgrade_reconciliation_required(): void
+    {
+        $booking = Booking::factory()->create([
+            'status' => 'pending',
+            'payment_status' => Booking::PAYMENT_STATUS_RECONCILIATION_REQUIRED,
+            'cashfree_order_id' => 'cf_order_reconcile_expiry',
+        ]);
+
+        $this->mockWebhook([
+            'type' => 'ORDER_EXPIRED_WEBHOOK',
+            'data' => [
+                'order' => ['order_id' => 'cf_order_reconcile_expiry'],
+            ],
+        ]);
+
+        $this->postJson('/payment/webhook', [], [
+            'x-webhook-signature' => 'sig',
+            'x-webhook-timestamp' => now()->timestamp,
+        ])->assertOk();
+
+        $this->assertSame(
+            Booking::PAYMENT_STATUS_RECONCILIATION_REQUIRED,
+            $booking->fresh()->payment_status
+        );
+    }
+
+    #[Test]
     public function webhook_order_expired_sets_expired_without_touching_status(): void
     {
         $booking = Booking::factory()->create([
@@ -209,5 +357,292 @@ class PaymentControllerWebhookTest extends TestCase
             'id' => $booking->id,
             'status' => 'payment_expired',
         ]);
+    }
+
+    #[Test]
+    public function late_payment_failure_webhook_does_not_downgrade_a_refunded_booking(): void
+    {
+        $booking = Booking::factory()->create([
+            'status' => 'paid',
+            'payment_status' => Booking::PAYMENT_STATUS_REFUNDED,
+            'cashfree_order_id' => 'cf_order_refunded_failure',
+        ]);
+
+        $transaction = PaymentTransaction::factory()->create([
+            'booking_id' => $booking->id,
+            'gateway_order_id' => 'cf_order_refunded_failure',
+            'gateway_payment_id' => 'cf_pay_refunded',
+            'amount' => 100.00,
+            'currency' => 'INR',
+            'status' => PaymentTransaction::STATUS_SUCCESS,
+        ]);
+
+        $historyCount = BookingStatusHistory::where('booking_id', $booking->id)->count();
+        $auditCount = AuditLog::where('booking_id', $booking->id)->count();
+
+        $this->mockWebhook([
+            'type' => 'PAYMENT_FAILED_WEBHOOK',
+            'data' => [
+                'order' => ['order_id' => 'cf_order_refunded_failure'],
+                'payment' => ['cf_payment_id' => 'cf_pay_refunded'],
+            ],
+        ]);
+
+        $this->postJson('/payment/webhook', [], [
+            'x-webhook-signature' => 'sig',
+            'x-webhook-timestamp' => now()->timestamp,
+        ])->assertOk();
+
+        $booking->refresh();
+        $transaction->refresh();
+
+        $this->assertSame(Booking::PAYMENT_STATUS_REFUNDED, $booking->payment_status);
+        $this->assertSame('paid', $booking->status);
+        $this->assertSame(PaymentTransaction::STATUS_SUCCESS, $transaction->status);
+        $this->assertSame(
+            $historyCount,
+            BookingStatusHistory::where('booking_id', $booking->id)->count(),
+            'An ignored failure webhook must not write a payment history row.'
+        );
+        $this->assertSame(
+            $auditCount,
+            AuditLog::where('booking_id', $booking->id)->count(),
+            'An ignored failure webhook must not write a payment audit row.'
+        );
+    }
+
+    #[Test]
+    public function late_payment_failure_webhook_does_not_downgrade_a_partially_refunded_booking(): void
+    {
+        $booking = Booking::factory()->create([
+            'status' => 'paid',
+            'payment_status' => Booking::PAYMENT_STATUS_PARTIALLY_REFUNDED,
+            'cashfree_order_id' => 'cf_order_partial_failure',
+        ]);
+
+        $historyCount = BookingStatusHistory::where('booking_id', $booking->id)->count();
+        $auditCount = AuditLog::where('booking_id', $booking->id)->count();
+
+        $this->mockWebhook([
+            'type' => 'PAYMENT_FAILED_WEBHOOK',
+            'data' => [
+                'order' => ['order_id' => 'cf_order_partial_failure'],
+            ],
+        ]);
+
+        $this->postJson('/payment/webhook', [], [
+            'x-webhook-signature' => 'sig',
+            'x-webhook-timestamp' => now()->timestamp,
+        ])->assertOk();
+
+        $booking->refresh();
+
+        $this->assertSame(Booking::PAYMENT_STATUS_PARTIALLY_REFUNDED, $booking->payment_status);
+        $this->assertSame('paid', $booking->status);
+        $this->assertSame(
+            $historyCount,
+            BookingStatusHistory::where('booking_id', $booking->id)->count()
+        );
+        $this->assertSame(
+            $auditCount,
+            AuditLog::where('booking_id', $booking->id)->count()
+        );
+    }
+
+    #[Test]
+    public function payment_failure_webhook_marks_the_matching_pending_transaction_failed(): void
+    {
+        $booking = Booking::factory()->create([
+            'status' => 'pending',
+            'payment_status' => Booking::PAYMENT_STATUS_PENDING_REVIEW,
+            'cashfree_order_id' => 'cf_order_txn_failed',
+        ]);
+
+        $transaction = PaymentTransaction::factory()->create([
+            'booking_id' => $booking->id,
+            'gateway_order_id' => 'cf_order_txn_failed',
+            'gateway_payment_id' => null,
+            'amount' => 100.00,
+            'currency' => 'INR',
+            'status' => PaymentTransaction::STATUS_PENDING,
+        ]);
+
+        $this->mockWebhook([
+            'type' => 'PAYMENT_FAILED_WEBHOOK',
+            'data' => [
+                'order' => ['order_id' => 'cf_order_txn_failed'],
+                'payment' => ['cf_payment_id' => 'cf_pay_txn_failed'],
+            ],
+        ]);
+
+        $this->postJson('/payment/webhook', [], [
+            'x-webhook-signature' => 'sig',
+            'x-webhook-timestamp' => now()->timestamp,
+        ])->assertOk();
+
+        $this->assertSame(
+            Booking::PAYMENT_STATUS_FAILED,
+            $booking->refresh()->payment_status
+        );
+        $this->assertSame(
+            PaymentTransaction::STATUS_FAILED,
+            $transaction->refresh()->status
+        );
+    }
+
+    #[Test]
+    public function payment_failure_webhook_never_marks_a_successful_transaction_failed(): void
+    {
+        $booking = Booking::factory()->create([
+            'status' => 'pending',
+            'payment_status' => Booking::PAYMENT_STATUS_PENDING_REVIEW,
+            'cashfree_order_id' => 'cf_order_txn_success',
+        ]);
+
+        $transaction = PaymentTransaction::factory()->create([
+            'booking_id' => $booking->id,
+            'gateway_order_id' => 'cf_order_txn_success',
+            'gateway_payment_id' => 'cf_pay_txn_success',
+            'amount' => 100.00,
+            'currency' => 'INR',
+            'status' => PaymentTransaction::STATUS_SUCCESS,
+        ]);
+
+        $this->mockWebhook([
+            'type' => 'PAYMENT_FAILED_WEBHOOK',
+            'data' => [
+                'order' => ['order_id' => 'cf_order_txn_success'],
+                'payment' => ['cf_payment_id' => 'cf_pay_txn_success'],
+            ],
+        ]);
+
+        $this->postJson('/payment/webhook', [], [
+            'x-webhook-signature' => 'sig',
+            'x-webhook-timestamp' => now()->timestamp,
+        ])->assertOk();
+
+        $this->assertSame(
+            Booking::PAYMENT_STATUS_FAILED,
+            $booking->refresh()->payment_status
+        );
+        $this->assertSame(
+            PaymentTransaction::STATUS_SUCCESS,
+            $transaction->refresh()->status,
+            'A settled transaction must never be rewritten as failed.'
+        );
+    }
+
+    #[Test]
+    public function late_order_expiry_webhook_does_not_downgrade_a_refunded_booking(): void
+    {
+        $booking = Booking::factory()->create([
+            'status' => 'paid',
+            'payment_status' => Booking::PAYMENT_STATUS_REFUNDED,
+            'cashfree_order_id' => 'cf_order_refunded_expiry',
+        ]);
+
+        $historyCount = BookingStatusHistory::where('booking_id', $booking->id)->count();
+        $auditCount = AuditLog::where('booking_id', $booking->id)->count();
+
+        $this->mockWebhook([
+            'type' => 'ORDER_EXPIRED_WEBHOOK',
+            'data' => [
+                'order' => ['order_id' => 'cf_order_refunded_expiry'],
+            ],
+        ]);
+
+        $this->postJson('/payment/webhook', [], [
+            'x-webhook-signature' => 'sig',
+            'x-webhook-timestamp' => now()->timestamp,
+        ])->assertOk();
+
+        $booking->refresh();
+
+        $this->assertSame(Booking::PAYMENT_STATUS_REFUNDED, $booking->payment_status);
+        $this->assertSame('paid', $booking->status);
+        $this->assertSame(
+            $historyCount,
+            BookingStatusHistory::where('booking_id', $booking->id)->count(),
+            'An ignored expiry webhook must not write a payment history row.'
+        );
+        $this->assertSame(
+            $auditCount,
+            AuditLog::where('booking_id', $booking->id)->count(),
+            'An ignored expiry webhook must not write a payment audit row.'
+        );
+    }
+
+    #[Test]
+    public function order_expiry_webhook_does_not_downgrade_an_already_failed_booking(): void
+    {
+        $booking = Booking::factory()->create([
+            'status' => 'pending',
+            'payment_status' => Booking::PAYMENT_STATUS_FAILED,
+            'cashfree_order_id' => 'cf_order_failed_expiry',
+        ]);
+
+        $historyCount = BookingStatusHistory::where('booking_id', $booking->id)->count();
+        $auditCount = AuditLog::where('booking_id', $booking->id)->count();
+
+        $this->mockWebhook([
+            'type' => 'ORDER_EXPIRED_WEBHOOK',
+            'data' => [
+                'order' => ['order_id' => 'cf_order_failed_expiry'],
+            ],
+        ]);
+
+        $this->postJson('/payment/webhook', [], [
+            'x-webhook-signature' => 'sig',
+            'x-webhook-timestamp' => now()->timestamp,
+        ])->assertOk();
+
+        $booking->refresh();
+
+        $this->assertSame(Booking::PAYMENT_STATUS_FAILED, $booking->payment_status);
+        $this->assertSame(
+            $historyCount,
+            BookingStatusHistory::where('booking_id', $booking->id)->count()
+        );
+        $this->assertSame(
+            $auditCount,
+            AuditLog::where('booking_id', $booking->id)->count()
+        );
+    }
+
+    #[Test]
+    public function order_expiry_webhook_marks_the_matching_pending_transaction_expired(): void
+    {
+        $booking = Booking::factory()->create([
+            'status' => 'pending',
+            'payment_status' => Booking::PAYMENT_STATUS_PENDING_REVIEW,
+            'cashfree_order_id' => 'cf_order_txn_expired',
+        ]);
+
+        $transaction = PaymentTransaction::factory()->create([
+            'booking_id' => $booking->id,
+            'gateway_order_id' => 'cf_order_txn_expired',
+            'gateway_payment_id' => null,
+            'amount' => 100.00,
+            'currency' => 'INR',
+            'status' => PaymentTransaction::STATUS_PENDING,
+        ]);
+
+        $this->mockWebhook([
+            'type' => 'ORDER_EXPIRED_WEBHOOK',
+            'data' => [
+                'order' => ['order_id' => 'cf_order_txn_expired'],
+            ],
+        ]);
+
+        $this->postJson('/payment/webhook', [], [
+            'x-webhook-signature' => 'sig',
+            'x-webhook-timestamp' => now()->timestamp,
+        ])->assertOk();
+
+        $this->assertSame('expired', $booking->refresh()->payment_status);
+        $this->assertSame(
+            PaymentTransaction::STATUS_EXPIRED,
+            $transaction->refresh()->status
+        );
     }
 }

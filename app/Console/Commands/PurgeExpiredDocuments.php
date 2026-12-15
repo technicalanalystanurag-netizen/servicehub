@@ -3,7 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Booking;
-use App\Services\DocumentService;
+use App\Services\DocumentDeletionService;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
@@ -18,7 +18,7 @@ class PurgeExpiredDocuments extends Command
     protected $description = 'Purge expired documents per Digital Shredder Protocol (retention after completion)';
 
     public function __construct(
-        protected DocumentService $documentService
+        protected DocumentDeletionService $deletionService
     ) {
         parent::__construct();
     }
@@ -69,13 +69,14 @@ class PurgeExpiredDocuments extends Command
             foreach ($booking->documents as $document) {
                 try {
                     if (! $dryRun) {
-                        // Delete encrypted file
-                        if ($this->documentService->exists($document->file_path)) {
-                            $this->documentService->delete($document->file_path);
-                        }
-
-                        // Delete database record
-                        $document->delete();
+                        // Delete the encrypted file and keep the row as a
+                        // tombstone with a durable audit entry, so the purge
+                        // remains provable after the bytes are gone.
+                        $this->deletionService->deleteBookingDocument(
+                            $document,
+                            null,
+                            'retention_expired'
+                        );
                     }
 
                     $purgedCount++;

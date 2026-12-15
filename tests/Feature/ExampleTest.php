@@ -386,6 +386,7 @@ class ExampleTest extends TestCase
     public function test_provider_submits_proof_and_admin_approves_completion(): void
     {
         Storage::fake('public');
+        Storage::fake('documents_encrypted');
 
         $admin = User::factory()->create(['role' => 'admin']);
         $customer = User::factory()->create(['role' => 'user']);
@@ -447,7 +448,8 @@ class ExampleTest extends TestCase
         $this->assertNull($booking->completed_at);
         $this->assertNotNull($booking->proof_submitted_at);
         $this->assertNotNull($booking->proof_image);
-        Storage::disk('public')->assertExists($booking->proof_image);
+        Storage::disk('documents_encrypted')->assertExists($booking->proof_image);
+        Storage::disk('public')->assertMissing($booking->proof_image);
 
         $this->actingAs($admin)
             ->patch("/admin/bookings/{$booking->id}/proof", ['decision' => 'approved'])
@@ -463,6 +465,7 @@ class ExampleTest extends TestCase
     public function test_admin_can_send_proof_back_and_provider_can_resubmit(): void
     {
         Storage::fake('public');
+        Storage::fake('documents_encrypted');
 
         $admin = User::factory()->create(['role' => 'admin']);
         $customer = User::factory()->create(['role' => 'user']);
@@ -523,7 +526,8 @@ class ExampleTest extends TestCase
         $this->assertNull($booking->proof_review_note);
         $this->assertNotSame('proof-of-work/old-proof.jpg', $booking->proof_image);
         Storage::disk('public')->assertMissing('proof-of-work/old-proof.jpg');
-        Storage::disk('public')->assertExists($booking->proof_image);
+        Storage::disk('documents_encrypted')->assertExists($booking->proof_image);
+        Storage::disk('public')->assertMissing($booking->proof_image);
     }
 
     public function test_provider_actions_are_locked_until_admin_approves_payment(): void

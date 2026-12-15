@@ -188,4 +188,3 @@ All new UI must satisfy:
 |------|---------|
 | `design-tokens.json` | Machine-readable token values |
 | `resources/css/app.css` | `@theme` custom properties + `@layer components` |
-| `resources/views/services/manrega-job-card-assist.blade.php` | Reference implementation (accessible, bilingual) |

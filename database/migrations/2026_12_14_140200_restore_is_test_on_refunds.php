@@ -27,6 +27,7 @@ return new class extends Migration
     {
         if (Schema::hasColumn('refunds', 'is_test')) {
             Schema::table('refunds', function (Blueprint $table) {
+                $table->dropIndex(['is_test']);
                 $table->dropColumn('is_test');
             });
         }

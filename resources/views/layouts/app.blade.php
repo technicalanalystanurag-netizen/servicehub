@@ -192,7 +192,7 @@
 
         {{-- Top Notice Pill (Desktop Only) --}}
         <header class="hidden md:block w-full max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 2xl:px-16 pt-3 pb-1">
-            <x-notice-pill>Ab cyber cafe ke chakkar lagana band 🚫 — Phone se saare online forms, IDs aur certificates error-free bhara&shy;waein. Fees ₹20 se start.</x-notice-pill>
+            <x-notice-pill>Ab cyber cafe ke chakkar lagana band 🚫 — Phone se saare online forms, IDs aur certificates error-free bhara&shy;waein. Fees published per service.</x-notice-pill>
         </header>
 
         {{-- Customer Top Navigation Bar --}}

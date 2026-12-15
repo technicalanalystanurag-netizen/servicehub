@@ -5,19 +5,22 @@ namespace App\Http\Controllers\Provider;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Provider;
+use App\Services\BookingAttachmentService;
 use App\Services\BookingNotificationService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class ProviderPortalController extends Controller
 {
     private const WORK_STATUSES = ['approved', 'in_progress', 'completed'];
 
-    public function __construct(protected BookingNotificationService $notificationService) {}
+    public function __construct(
+        protected BookingNotificationService $notificationService,
+        protected BookingAttachmentService $attachmentService,
+    ) {}
 
     public function dashboard(): View
     {
@@ -154,11 +157,10 @@ class ProviderPortalController extends Controller
         ]);
 
         if ($validated['status'] === 'completed' && $request->hasFile('proof_image')) {
-            if ($booking->proof_image) {
-                Storage::disk('public')->delete($booking->proof_image);
-            }
-
-            $validated['proof_image'] = $request->file('proof_image')->store('proof-of-work', 'public');
+            // The proof is encrypted at rest and bound to the booking as a
+            // document, so it is only reachable through an authorized, signed
+            // download route. The rejected proof stays persisted as evidence.
+            $this->attachmentService->storeProofOfWork($booking, $request->file('proof_image'));
         }
 
         $status = $validated['status'];
@@ -171,7 +173,6 @@ class ProviderPortalController extends Controller
         $booking->update([
             'status' => $status,
             'provider_note' => $validated['provider_note'] ?? $booking->provider_note,
-            'proof_image' => $validated['proof_image'] ?? $booking->proof_image,
             'proof_status' => $validated['status'] === 'completed' ? 'pending' : $booking->proof_status,
             'proof_review_note' => $validated['status'] === 'completed' ? null : $booking->proof_review_note,
             'proof_submitted_at' => $validated['status'] === 'completed' ? now() : $booking->proof_submitted_at,

@@ -147,7 +147,7 @@
                     <label for="government_fee_note" class="block text-sm font-medium text-saas-navy mb-1">Government Fee Note</label>
                     <input type="text" id="government_fee_note" name="government_fee_note" value="{{ old('government_fee_note', $service->government_fee_note ?? '') }}"
                         class="w-full bg-white border border-saas-border rounded-lg px-4 py-2.5 text-saas-navy placeholder:text-saas-slate focus:outline-none focus:ring-2 focus:ring-saas-orange focus:border-saas-orange transition">
-                    <p class="mt-1 text-xs text-saas-slate">e.g., 'As per NSDL portal', 'Varies by state', 'Paid directly to portal'</p>
+                    <p class="mt-1 text-xs text-saas-slate">e.g., 'As per NSDL portal', 'Varies by state', 'Collected with the payment'</p>
                     @error('government_fee_note')
                         <p class="mt-1 text-sm text-saas-danger">{{ $message }}</p>
                     @enderror

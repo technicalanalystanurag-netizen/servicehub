@@ -10,7 +10,7 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\BookingAttachmentService;
 use App\Services\BookingNotificationService;
-use App\Services\DocumentService;
+use App\Services\DocumentDeletionService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,6 +23,7 @@ class BookingController extends Controller
         protected BookingNotificationService $notificationService,
         protected AuditLogger $audit,
         protected BookingAttachmentService $attachmentService,
+        protected DocumentDeletionService $deletionService,
     ) {}
 
     /**
@@ -39,7 +40,7 @@ class BookingController extends Controller
 
         $bookings = $request->user()
             ->bookings()
-            ->with(['service', 'provider'])
+            ->with(['service', 'provider', 'documents'])
             ->when($status, fn ($query) => $query->where('status', $status))
             ->when($search, fn ($query) => $query->whereHas('service', function ($query) use ($search) {
                 $query->where('name', 'like', "%{$search}%");
@@ -209,12 +210,15 @@ class BookingController extends Controller
 
     public function adminDestroy(Booking $booking): RedirectResponse
     {
-        // The document rows cascade with the booking, so the encrypted files
-        // are removed explicitly to avoid leaving orphaned bytes behind.
+        // The document bytes are removed and every deletion is recorded in
+        // the audit trail. The audit rows outlive the booking (the foreign
+        // key is nulled), so the evidence survives the cascade.
         foreach ($booking->documents()->get() as $document) {
-            if ($document->file_path) {
-                app(DocumentService::class)->delete($document->file_path);
-            }
+            $this->deletionService->deleteBookingDocument(
+                $document,
+                auth()->user(),
+                'booking_deleted'
+            );
         }
 
         // Attachments written before encryption-at-rest existed are still on

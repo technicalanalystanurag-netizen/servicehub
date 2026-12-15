@@ -18,9 +18,9 @@
             You may cancel your application before the operator begins processing:
         </p>
         <ul class="list-disc list-inside space-y-2 text-saas-slate">
-            <li><strong>Before operator assignment:</strong> 100% refund of Digital Cafe Online desk fee (official government fee is non-refundable as paid directly to government)</li>
-            <li><strong>After operator assigned but before submission:</strong> 50% refund of Digital Cafe Online desk fee</li>
-            <li><strong>After form submission on government portal:</strong> No refund of Digital Cafe Online desk fee (work completed)</li>
+            <li><strong>Before operator assignment:</strong> the Digital Cafe Online service charge for work not yet started is assessed for a full refund</li>
+            <li><strong>After operator assignment but before submission:</strong> the Digital Cafe Online service charge for work already completed is deducted, and the remaining service charge is assessed for a refund</li>
+            <li><strong>After form submission on government portal:</strong> the Digital Cafe Online service charge is normally not refundable, because the work is complete</li>
         </ul>
         <p class="text-saas-slate leading-relaxed mt-4">
             To cancel, use the tracking page or contact us via WhatsApp with your tracking code.
@@ -30,9 +30,9 @@
     <section>
         <h2 class="font-display text-2xl font-bold text-saas-navy mb-4">2. Failed Portal Submissions & Server Downtime</h2>
         <ul class="list-disc list-inside space-y-2 text-saas-slate">
-            <li>If the government portal is down or returns an error, we will retry submission within 24 hours</li>
-            <li>If submission cannot be completed within 48 hours due to sustained portal issues, you may request a full refund of the Digital Cafe Online desk fee</li>
-            <li>Official government fees are never refunded by Digital Cafe Online (paid directly to government)</li>
+            <li>If the government portal is down or returns an error, we retry the submission</li>
+            <li>If submission cannot be completed because of sustained portal issues, you may request a full refund of the Digital Cafe Online service charge</li>
+            <li>{{ config('ui.disclosure.government_fee_refund') }}</li>
         </ul>
     </section>
 
@@ -40,19 +40,19 @@
         <h2 class="font-display text-2xl font-bold text-saas-navy mb-4">3. Duplicate Payments</h2>
         <ul class="list-disc list-inside space-y-2 text-saas-slate">
             <li>If you accidentally pay twice for the same application, contact us immediately with both transaction IDs</li>
-            <li>Duplicate Digital Cafe Online desk fees will be refunded within 5 business days</li>
-            <li>Duplicate official government fees must be addressed with the respective government department</li>
+            <li>Duplicate Digital Cafe Online service charges are refunded to the original payment method once the duplicate is confirmed</li>
+            <li>Duplicate government fees collected with your payment are tracked separately and handled with the refund review</li>
         </ul>
     </section>
 
     <section>
         <h2 class="font-display text-2xl font-bold text-saas-navy mb-4">4. How to Request a Refund</h2>
         <ol class="list-decimal list-inside space-y-2 text-saas-slate">
-            <li>Contact us via WhatsApp ({{ config('ui.business.phone', 'Contact via platform') }}) or email (refunds@digitalcafeonline.in)</li>
+            <li>Contact us via WhatsApp (@if (config('services.whatsapp.admin_number')) {{ config('services.whatsapp.admin_number') }} @else the contact details on this site @endif) or email (refunds@digitalcafeonline.in)</li>
             <li>Provide your tracking code (e.g., TDP-XXXX-XXXX) and registered mobile number</li>
             <li>State the reason for refund request</li>
-            <li>Our team will review within 2 business days</li>
-            <li>Approved refunds are processed to the original payment method within 5-7 business days</li>
+            <li>Our team reviews the request and confirms the outcome</li>
+            <li>Approved refunds are processed to the original payment method and tracked until the gateway confirms the refund</li>
         </ol>
         <p class="text-saas-slate leading-relaxed mt-4">
             Refunds are issued to the original payment method. Cash payments are refunded via UPI/bank transfer.
@@ -62,28 +62,29 @@
     <section>
         <h2 class="font-display text-2xl font-bold text-saas-navy mb-4">5. Non-Refundable Scenarios</h2>
         <ul class="list-disc list-inside space-y-2 text-saas-slate">
-            <li>Government application fees (paid directly to government portals)</li>
+            <li>Government application fees collected with your payment</li>
             <li>Services where the operator has completed form submission</li>
             <li>Applications rejected due to applicant-provided incorrect information</li>
-            <li>Cancellation requests after 48 hours of submission</li>
-            <li>Digital Cafe Online desk fees for completed custom tasks</li>
+            <li>Digital Cafe Online service charges for completed custom tasks</li>
         </ul>
+        <p class="text-saas-slate leading-relaxed mt-4">
+            {{ config('ui.disclosure.government_fee_inline') }}
+        </p>
     </section>
 
     <section>
-        <h2 class="font-display text-2xl font-bold text-saas-navy mb-4">6. Refund Processing Timeline</h2>
+        <h2 class="font-display text-2xl font-bold text-saas-navy mb-4">6. Refund Processing</h2>
         <ul class="list-disc list-inside space-y-2 text-saas-slate">
-            <li>Review: 2 business days</li>
-            <li>Approval: 1 business day</li>
-            <li>Processing: 3-5 business days to original payment method</li>
-            <li>Total: 5-8 business days from request</li>
+            <li>Your request is reviewed and the outcome is confirmed before any refund is created</li>
+            <li>An approved refund is sent to the original payment method and tracked until the payment gateway confirms it</li>
+            <li>The gateway, not this platform, controls when the money reaches your account</li>
         </ul>
     </section>
 
     <section>
         <h2 class="font-display text-2xl font-bold text-saas-navy mb-4">7. Contact for Refund Queries</h2>
         <ul class="list-disc list-inside space-y-1 text-saas-slate">
-            <li>WhatsApp: {{ config('ui.business.phone', 'Contact via platform') }} (type "REFUND" + your tracking code)</li>
+            <li>WhatsApp: @if (config('services.whatsapp.admin_number')) {{ config('services.whatsapp.admin_number') }} (type "REFUND" + your tracking code) @else use the tracking page to reach us @endif</li>
             <li>Email: refunds@digitalcafeonline.in</li>
             <li>Address: Uttar Pradesh, India (address to be updated)</li>
         </ul>

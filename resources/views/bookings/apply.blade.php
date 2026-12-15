@@ -363,7 +363,7 @@
                         <span>₹{{ number_format($service->totalPayable(), 2) }}</span>
                     </div>
                     @endif
-                    <p class="pt-1 text-xs leading-4 text-saas-slate">Official fees may be paid separately to the portal.</p>
+                    <p class="pt-1 text-xs leading-4 text-saas-slate">{{ config('ui.disclosure.government_fee_inline') }}</p>
                 </div>
             </section>
 

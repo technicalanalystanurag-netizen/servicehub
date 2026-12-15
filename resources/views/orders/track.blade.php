@@ -94,13 +94,22 @@
                     <div>
                         <p class="text-sm font-semibold text-saas-warning">Fee Transparency Notice</p>
                         <p class="text-xs text-saas-slate mt-1">
-                            <strong>Digital Cafe Online Desk Fee:</strong> {{ $booking->total_amount !== null ? '₹'.number_format((float) $booking->total_amount, 2) : 'To be confirmed after review' }} — No payment is due until the charge is confirmed.<br>
-                            <strong>Official Government Fee:</strong> Paid directly to the respective government portal during submission. This fee is <strong>not included</strong> in the above amount and varies by service.
+                            <strong>Total payable:</strong> {{ $booking->total_amount !== null ? '₹'.number_format((float) $booking->total_amount, 2) : 'To be confirmed after review' }} — No payment is due until the charge is confirmed.<br>
+                            <strong>Official Government Fee:</strong> {{ config('ui.disclosure.government_fee_inline') }}
                         </p>
                     </div>
                 </div>
+            </div>
 
-            {{-- Demo QR + Payment Screenshot + WhatsApp --}}
+            @if($requiresQuote)
+                {{-- A manual-quote booking has no confirmed charge, so there is
+                     nothing to pay and no payment evidence to upload yet. --}}
+                <div class="mb-6 rounded-2xl border border-saas-border bg-saas-bg p-5">
+                    <h3 class="text-lg font-bold text-saas-navy">Quote in progress</h3>
+                    <p class="mt-1 text-sm text-saas-slate">This service is quoted after review. No charge is due until the quotation is confirmed, so there is nothing to pay yet. The confirmed charge appears on this page and is sent to you by email.</p>
+                </div>
+            @else
+                {{-- Demo QR + Payment Screenshot + WhatsApp --}}
             <div class="mb-6 rounded-2xl border border-saas-border bg-saas-bg p-5">
                 <h3 class="text-lg font-bold text-saas-navy">Step 2: Payment (Demo QR)</h3>
                 <p class="mt-1 text-sm text-saas-slate">Scan this demo QR, pay the amount, then upload screenshot. You can also share screenshot on WhatsApp.</p>
@@ -143,6 +152,7 @@
                     </div>
                 </div>
             </div>
+            @endif
 
             {{-- Step 3: Final submit to the admin desk --}}
             <div class="mb-6 rounded-2xl border border-saas-border bg-saas-surface p-5">
@@ -150,7 +160,7 @@
                 @if($booking->customer_submitted_at)
                     <p class="mt-1 text-sm text-saas-slate">Submitted on {{ $booking->customer_submitted_at->format('d M Y, h:i A') }}. The admin has your full ticket — documents, work description, and payment proof.</p>
                 @elseif(!empty($canSubmitRequest))
-                    <p class="mt-1 text-sm text-saas-slate">Once you have paid and attached the proof, submit the request. The admin then sees every detail you filled in and can start the work.</p>
+                    <p class="mt-1 text-sm text-saas-slate">@if($requiresQuote)Once your quotation is confirmed, submit the request so the desk can start the work. The admin then sees every detail you filled in.@else Once you have paid and attached the proof, submit the request. The admin then sees every detail you filled in and can start the work.@endif</p>
                     <form method="POST" action="{{ route('orders.submit', $booking) }}" class="mt-4">
                         @csrf
                         <button type="submit" class="w-full bg-saas-navy hover:bg-saas-navy-dark text-white px-5 py-3 text-sm font-semibold rounded-xl transition">Submit to Admin Desk</button>
@@ -158,7 +168,6 @@
                 @else
                     <p class="mt-1 text-sm text-saas-slate">Waiting for the applicant to confirm this request. The desk has every detail you filled in and can start the work.</p>
                 @endif
-            </div>
             </div>
 
             <div class="border-l border-saas-border pl-6 ml-2 space-y-6">

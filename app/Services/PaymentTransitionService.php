@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\Log;
  *   not_required          - No payment needed (e.g., free service)
  *   created               - Payment order created in gateway
  *   pending               - Payment awaiting customer action
+ *   pending_review        - Payment evidence waiting for review
+ *   approved              - Payment evidence approved, awaiting settlement
  *   processing            - Payment being processed by gateway
  *   paid                  - Payment confirmed and settled
  *   failed                - Payment failed
@@ -33,11 +35,17 @@ class PaymentTransitionService
 
     public const STATUS_PENDING = 'pending';
 
+    public const STATUS_PENDING_REVIEW = 'pending_review';
+
+    public const STATUS_APPROVED = 'approved';
+
     public const STATUS_PROCESSING = 'processing';
 
     public const STATUS_PAID = 'paid';
 
     public const STATUS_FAILED = 'failed';
+
+    public const STATUS_EXPIRED = 'expired';
 
     public const STATUS_CANCELLED = 'cancelled';
 
@@ -51,9 +59,12 @@ class PaymentTransitionService
         self::STATUS_NOT_REQUIRED,
         self::STATUS_CREATED,
         self::STATUS_PENDING,
+        self::STATUS_PENDING_REVIEW,
+        self::STATUS_APPROVED,
         self::STATUS_PROCESSING,
         self::STATUS_PAID,
         self::STATUS_FAILED,
+        self::STATUS_EXPIRED,
         self::STATUS_CANCELLED,
         self::STATUS_PARTIALLY_REFUNDED,
         self::STATUS_REFUNDED,
@@ -64,16 +75,25 @@ class PaymentTransitionService
      * Valid transitions: from -> [allowed tos]
      */
     protected const TRANSITIONS = [
-        self::STATUS_NOT_REQUIRED => [self::STATUS_CREATED],
-        self::STATUS_CREATED => [self::STATUS_PENDING, self::STATUS_CANCELLED, self::STATUS_FAILED],
-        self::STATUS_PENDING => [self::STATUS_PROCESSING, self::STATUS_PAID, self::STATUS_FAILED, self::STATUS_CANCELLED],
-        self::STATUS_PROCESSING => [self::STATUS_PAID, self::STATUS_FAILED, self::STATUS_CANCELLED],
+        self::STATUS_NOT_REQUIRED => [self::STATUS_CREATED, self::STATUS_RECONCILIATION_REQUIRED],
+        self::STATUS_CREATED => [self::STATUS_PENDING, self::STATUS_CANCELLED, self::STATUS_FAILED, self::STATUS_EXPIRED, self::STATUS_RECONCILIATION_REQUIRED],
+        self::STATUS_PENDING => [self::STATUS_PROCESSING, self::STATUS_PAID, self::STATUS_FAILED, self::STATUS_CANCELLED, self::STATUS_EXPIRED, self::STATUS_RECONCILIATION_REQUIRED],
+        self::STATUS_PENDING_REVIEW => [self::STATUS_PROCESSING, self::STATUS_APPROVED, self::STATUS_PAID, self::STATUS_FAILED, self::STATUS_CANCELLED, self::STATUS_EXPIRED, self::STATUS_RECONCILIATION_REQUIRED],
+        self::STATUS_APPROVED => [self::STATUS_PROCESSING, self::STATUS_PAID, self::STATUS_FAILED, self::STATUS_CANCELLED, self::STATUS_EXPIRED, self::STATUS_RECONCILIATION_REQUIRED],
+        self::STATUS_PROCESSING => [self::STATUS_PAID, self::STATUS_FAILED, self::STATUS_CANCELLED, self::STATUS_EXPIRED, self::STATUS_RECONCILIATION_REQUIRED],
         self::STATUS_PAID => [self::STATUS_PARTIALLY_REFUNDED, self::STATUS_REFUNDED, self::STATUS_RECONCILIATION_REQUIRED],
-        self::STATUS_FAILED => [self::STATUS_CREATED, self::STATUS_CANCELLED], // Retry
-        self::STATUS_CANCELLED => [self::STATUS_CREATED], // Retry
+        self::STATUS_FAILED => [self::STATUS_CREATED, self::STATUS_CANCELLED, self::STATUS_RECONCILIATION_REQUIRED], // Retry
+        // An expired gateway order may be paid by a late confirmation, may be
+        // retried with a fresh order, or may be held for reconciliation. It
+        // may never silently become "failed": the expiry is the recorded
+        // cause of the gateway outcome.
+        self::STATUS_EXPIRED => [self::STATUS_CREATED, self::STATUS_PAID, self::STATUS_FAILED, self::STATUS_RECONCILIATION_REQUIRED],
+        self::STATUS_CANCELLED => [self::STATUS_CREATED, self::STATUS_RECONCILIATION_REQUIRED], // Retry
         self::STATUS_PARTIALLY_REFUNDED => [self::STATUS_REFUNDED, self::STATUS_RECONCILIATION_REQUIRED],
         self::STATUS_REFUNDED => [self::STATUS_RECONCILIATION_REQUIRED],
-        self::STATUS_RECONCILIATION_REQUIRED => [self::STATUS_PAID, self::STATUS_FAILED, self::STATUS_REFUNDED],
+        // Reconciliation is sticky: only a verified refund, or an explicit
+        // operator resolution, may move a booking out of this hold.
+        self::STATUS_RECONCILIATION_REQUIRED => [self::STATUS_PAID, self::STATUS_FAILED, self::STATUS_PARTIALLY_REFUNDED, self::STATUS_REFUNDED],
     ];
 
     public function __construct(
@@ -199,9 +219,22 @@ class PaymentTransitionService
             case self::STATUS_PAID:
                 // Payment must be verified via gateway webhook, not frontend
                 // Actor should typically be 'system' (webhook)
+                if ($fromStatus === self::STATUS_RECONCILIATION_REQUIRED) {
+                    // A reconciliation hold is never cleared by an ordinary
+                    // gateway event. Only an explicit operator resolution
+                    // (an admin acting on the mismatch) may close it.
+                    return $actor !== null && $actor->isAdmin();
+                }
+
                 return true;
 
             case self::STATUS_FAILED:
+                if ($fromStatus === self::STATUS_RECONCILIATION_REQUIRED) {
+                    // Same rule as the paid transition: a late failure event
+                    // must not downgrade an unresolved mismatch.
+                    return $actor !== null && $actor->isAdmin();
+                }
+
                 return true;
 
             case self::STATUS_CANCELLED:
@@ -210,8 +243,15 @@ class PaymentTransitionService
 
             case self::STATUS_PARTIALLY_REFUNDED:
             case self::STATUS_REFUNDED:
-                // Only after payment is paid
-                if ($fromStatus !== self::STATUS_PAID && $fromStatus !== self::STATUS_PARTIALLY_REFUNDED) {
+                // A verified Cashfree refund may complete a booking that was
+                // previously held for reconciliation. The transition itself is
+                // only invoked by RefundService after gateway evidence and
+                // amount/currency/order/payment/refund-id validation.
+                if (! in_array($fromStatus, [
+                    self::STATUS_PAID,
+                    self::STATUS_PARTIALLY_REFUNDED,
+                    self::STATUS_RECONCILIATION_REQUIRED,
+                ], true)) {
                     return false;
                 }
 
@@ -263,11 +303,11 @@ class PaymentTransitionService
 
             case self::STATUS_REFUNDED:
             case self::STATUS_PARTIALLY_REFUNDED:
-                if ($booking->customer_email) {
-                    $notificationService->sendCustomerStatusUpdate(
-                        $booking, $fromStatus, $toStatus, $note ?? 'A refund has been processed for your booking.'
-                    );
-                }
+                // The refund lifecycle owns the refund customer email. It is
+                // dispatched after the refund transaction commits, so a rolled
+                // back refund never leaves a "refund processed" email behind
+                // and the customer never receives a second copy for the same
+                // refund outcome.
                 break;
 
             default:

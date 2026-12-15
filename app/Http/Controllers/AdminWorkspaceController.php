@@ -18,6 +18,7 @@ use App\Services\BookingNotificationService;
 use App\Services\ReceiptService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -191,6 +192,8 @@ class AdminWorkspaceController extends Controller
         $query = Booking::with(['service.category', 'claimedBy', 'currentOperator', 'operatorAssignments.operator'])
             ->whereIn('status', self::ARCHIVE_STATUSES);
 
+        $this->scopeOutQaRows($query);
+
         $this->applySearch($query, $filters['q']);
 
         $query
@@ -288,6 +291,8 @@ class AdminWorkspaceController extends Controller
             $query = Booking::with(['service.category', 'claimedBy', 'currentOperator', 'operatorAssignments.operator', 'documents'])
                 ->whereIn('status', self::ACTIVE_STATUSES);
 
+            $this->scopeOutQaRows($query);
+
             $this->applySearch($query, $filters['q']);
 
             $query
@@ -312,11 +317,15 @@ class AdminWorkspaceController extends Controller
             $requests = $query->paginate(12)->withQueryString();
         }
 
+        // The counters describe the same rows the queue lists, so they carry
+        // the same QA scope.
         $stats = [
-            'pending' => Booking::where('status', 'pending')->count(),
-            'in_progress' => Booking::where('status', 'in_progress')->count(),
-            'completion_review' => Booking::where('status', 'completion_review')->count(),
-            'unassigned' => Booking::whereIn('status', self::ACTIVE_STATUSES)->whereDoesntHave('operatorAssignments')->count(),
+            'pending' => $this->scopeOutQaRows(Booking::where('status', 'pending'))->count(),
+            'in_progress' => $this->scopeOutQaRows(Booking::where('status', 'in_progress'))->count(),
+            'completion_review' => $this->scopeOutQaRows(Booking::where('status', 'completion_review'))->count(),
+            'unassigned' => $this->scopeOutQaRows(
+                Booking::whereIn('status', self::ACTIVE_STATUSES)->whereDoesntHave('operatorAssignments')
+            )->count(),
         ];
 
         $operators = Operator::approved()->orderBy('name')->get();
@@ -831,8 +840,13 @@ class AdminWorkspaceController extends Controller
      */
     private function performScoutSearch(string $search, array $filters = []): LengthAwarePaginator
     {
-        $query = Booking::search($search)
-            ->where('is_test', false);
+        $query = Booking::search($search);
+
+        // The Scout branch carries the same QA scope as the database branch,
+        // so the queue never changes shape depending on the search backend.
+        if (! app()->environment('qa')) {
+            $query->where('is_test', false);
+        }
 
         // Apply additional filters
         foreach ($filters as $key => $value) {
@@ -842,6 +856,24 @@ class AdminWorkspaceController extends Controller
         }
 
         return $query->paginate(25);
+    }
+
+    /**
+     * Keep QA/demo rows away from the desk outside the QA runtime.
+     *
+     * Every record created while APP_ENV=qa is tagged is_test=true (see the
+     * QaTestDataObserver), including the bookings a QA session creates through
+     * the public form. Filtering those rows would empty the desk in the QA
+     * runtime and make the end-to-end journey impossible to exercise, so the
+     * scope is only applied where QA data can reach a real desk.
+     */
+    private function scopeOutQaRows(Builder $query): Builder
+    {
+        if (app()->environment('qa')) {
+            return $query;
+        }
+
+        return $query->where('is_test', false);
     }
 
     private function assertActionable(Booking $booking): void

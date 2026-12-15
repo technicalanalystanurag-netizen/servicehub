@@ -6,6 +6,7 @@ use Cashfree\Cashfree;
 use Cashfree\Model\CreateOrderRequest;
 use Cashfree\Model\CreateOrderRequestOrderMeta;
 use Cashfree\Model\CustomerDetails;
+use Cashfree\Model\OrderCreateRefundRequest;
 use Cashfree\PGWebhookEvent;
 use Exception;
 use Illuminate\Support\Facades\Log;
@@ -157,6 +158,7 @@ class CashfreeService
                 'order_id' => $data->getOrderId(),
                 'payment_status' => $data->getPaymentStatus(),
                 'payment_amount' => $data->getPaymentAmount(),
+                'payment_currency' => $data->getPaymentCurrency(),
                 'payment_time' => $data->getPaymentTime(),
                 'bank_ref' => $data->getBankReference(),
                 'payment_method' => $data->getPaymentMethod(),
@@ -212,23 +214,102 @@ class CashfreeService
     }
 
     /**
-     * Create refund for a payment
+     * Create a refund against a captured Cashfree order.
+     *
+     * The merchant refund id doubles as the idempotency key so retries cannot
+     * create a second payout for the same internal refund.
+     *
+     * @return array<string, mixed>
      */
     public function createRefund(string $orderId, string $paymentId, float $amount, string $refundId): array
     {
+        if ($amount <= 0) {
+            throw new \InvalidArgumentException('Refund amount must be greater than zero.');
+        }
+
+        if ($refundId === '' || strlen($refundId) > 40) {
+            throw new \InvalidArgumentException('Refund id must contain between 1 and 40 characters.');
+        }
+
         try {
-            // This would use the refund API if needed
-            // For now, throw not implemented
-            throw new Exception('Refund functionality not yet implemented');
+            $request = new OrderCreateRefundRequest;
+            $request->setRefundAmount($amount);
+            $request->setRefundId($refundId);
+            $request->setRefundNote('ServiceHub booking refund');
+            $request->setRefundSpeed(OrderCreateRefundRequest::REFUND_SPEED_STANDARD);
+
+            $response = $this->cashfree->PGOrderCreateRefund(
+                $orderId,
+                $request,
+                null,
+                $refundId
+            );
+
+            $refund = $this->normalizeRefund($response[0]);
+
+            if (($refund['payment_id'] ?? null) !== null && $refund['payment_id'] !== $paymentId) {
+                throw new \UnexpectedValueException('Cashfree refund response does not match the captured payment.');
+            }
+
+            Log::info('Cashfree refund created', [
+                'order_id' => $orderId,
+                'payment_id' => $paymentId,
+                'refund_id' => $refund['refund_id'],
+                'cf_refund_id' => $refund['cf_refund_id'],
+                'amount' => $refund['refund_amount'],
+                'currency' => $refund['refund_currency'],
+                'refund_status' => $refund['refund_status'],
+            ]);
+
+            return $refund;
         } catch (Exception $e) {
-            Log::error('Cashfree refund failed', [
+            Log::error('Cashfree refund creation failed', [
                 'order_id' => $orderId,
                 'payment_id' => $paymentId,
                 'amount' => $amount,
+                'refund_id' => $refundId,
                 'error' => $e->getMessage(),
             ]);
             throw $e;
         }
+    }
+
+    /**
+     * Fetch the authoritative status of a refund by its merchant refund id.
+     *
+     * @return array<string, mixed>
+     */
+    public function fetchRefundStatus(string $orderId, string $refundId): array
+    {
+        try {
+            $response = $this->cashfree->PGOrderFetchRefund($orderId, $refundId, null, null);
+
+            return $this->normalizeRefund($response[0]);
+        } catch (Exception $e) {
+            Log::error('Cashfree refund status fetch failed', [
+                'order_id' => $orderId,
+                'refund_id' => $refundId,
+                'error' => $e->getMessage(),
+            ]);
+            throw $e;
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function normalizeRefund(object $refund): array
+    {
+        return [
+            'refund_id' => $refund->getRefundId(),
+            'cf_refund_id' => $refund->getCfRefundId(),
+            'payment_id' => $refund->getCfPaymentId(),
+            'order_id' => $refund->getOrderId(),
+            'refund_amount' => (float) $refund->getRefundAmount(),
+            'refund_currency' => $refund->getRefundCurrency(),
+            'refund_status' => strtoupper((string) $refund->getRefundStatus()),
+            'status_description' => $refund->getStatusDescription(),
+        ];
     }
 
     /**

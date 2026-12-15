@@ -12,6 +12,7 @@ export default defineConfig({
   testDir: './e2e-tests',
   testMatch: '**/*.spec.ts',
   globalSetup: './e2e-tests/support/global-setup.ts',
+  globalTeardown: './e2e-tests/support/global-teardown.ts',
   fullyParallel: true,
   timeout: 90_000,
   expect: { timeout: 10_000 },

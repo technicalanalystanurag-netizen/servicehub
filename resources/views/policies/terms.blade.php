@@ -27,13 +27,12 @@
             Our pricing is transparent and separated into two components:
         </p>
         <ul class="list-disc list-inside space-y-2 text-saas-slate">
-            <li><strong>Digital Cafe Online Desk Fee:</strong> A nominal technical service fee (₹30–₹120) for operator typing, document scanning, photo sizing, portal submission, and quality assurance.</li>
-            <li><strong>Official Government Fee:</strong> The actual government application fee charged by the respective department/portal, paid directly to the government.</li>
+            <li><strong>Digital Cafe Online Service Charge:</strong> The published technical service fee for operator typing, document scanning, photo sizing, portal submission, and quality assurance. Each service page lists its approved charge.</li>
+            <li><strong>Official Government Fee:</strong> The actual government application fee charged by the respective department/portal, shown separately from our service charge.</li>
         </ul>
         <p class="text-saas-slate leading-relaxed mt-4">
-            <strong>The Digital Cafe Online desk fee does NOT include the official government application fee.</strong> 
-            Official fees are paid directly to the respective government portal during submission. 
-            We display both amounts clearly before you proceed.
+            <strong>Both components are shown separately before you proceed, and the total you pay is collected in one payment.</strong>
+            {{ config('ui.disclosure.government_fee_full') }}
         </p>
     </section>
 

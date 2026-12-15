@@ -155,6 +155,36 @@ class DocumentService
     }
 
     /**
+     * Encrypt a historical plaintext receipt that has no database binding.
+     *
+     * The read path can only migrate a receipt that is bound to a stored
+     * receipt document, so an orphaned plaintext file is never reached and
+     * would stay plaintext on disk forever. This sweeps the receipts prefix
+     * and encrypts every plaintext PDF it finds, whether or not a row
+     * exists.
+     */
+    public function encryptLegacyPlaintextFile(string $relativePath): bool
+    {
+        if (! str_starts_with($relativePath, self::RECEIPT_PREFIX)) {
+            return false;
+        }
+
+        if (! Storage::disk(self::DISK)->exists($relativePath)) {
+            return false;
+        }
+
+        $raw = Storage::disk(self::DISK)->get($relativePath);
+
+        if (! str_starts_with($raw, self::PDF_MAGIC)) {
+            return false;
+        }
+
+        $this->writeEncryptedFile($relativePath, Crypt::encryptString($raw));
+
+        return true;
+    }
+
+    /**
      * Decrypt and stream a document for download.
      *
      * The decrypted bytes are streamed straight from memory. No plaintext copy

@@ -37,6 +37,7 @@ const appKey = cleanupE2eDatabase
 const demoPassword = process.env.QA_DEMO_PASSWORD
   ?? (cleanupE2eDatabase ? randomBytes(24).toString('base64url') : existsSync(demoPasswordPath) ? readFileSync(demoPasswordPath, 'utf8').trim() : '');
 const runToken = randomUUID();
+const cachePrefix = 'digital-cafe-qa-e2e-';
 const lifecycleTrackingCode = requireQaLifecycleTrackingCode(
   process.env.E2E_QA_TRACKING_CODE ?? DEFAULT_QA_LIFECYCLE_TRACKING_CODE,
 );
@@ -63,6 +64,11 @@ process.env.E2E_CLEANUP_DATABASE = cleanupE2eDatabase ? '1' : '0';
 process.env.E2E_CLEANUP_STORAGE = cleanupE2eDatabase ? '1' : '0';
 process.env.E2E_DATABASE_FOR_CLEANUP = e2eDatabase;
 process.env.E2E_STORAGE_FOR_CLEANUP = qaStorageRoot;
+// The QA database helper runs inside the Playwright process and has to use
+// the same cache prefix as the server, otherwise it looks up the rate-limiter
+// counters under a namespace the server never writes to.
+process.env.CACHE_STORE = 'database';
+process.env.CACHE_PREFIX = cachePrefix;
 
 const isolatedEnvironment = {
   ...process.env,
@@ -85,7 +91,7 @@ const isolatedEnvironment = {
   E2E_DATABASE_FOR_CLEANUP: e2eDatabase,
   E2E_STORAGE_FOR_CLEANUP: qaStorageRoot,
   CACHE_STORE: 'database',
-  CACHE_PREFIX: 'digital-cafe-qa-e2e-',
+  CACHE_PREFIX: cachePrefix,
   SESSION_DRIVER: 'database',
   SESSION_COOKIE: 'digital-cafe-qa-e2e-session',
   QUEUE_CONNECTION: 'database',

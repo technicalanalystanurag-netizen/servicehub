@@ -13,6 +13,7 @@ import {
     readEnvValue,
     removeArtifacts,
     sleepSync,
+    sqliteSidecarPaths,
 } from './disposable-runtime.mjs';
 import {
     DEFAULT_QA_LIFECYCLE_TRACKING_CODE,
@@ -65,6 +66,19 @@ const PROCESS_EXIT_TIMEOUT_MS = 10_000;
  * behind `php artisan serve`.
  */
 const SERVER_SHUTDOWN_TIMEOUT_MS = 20_000;
+/**
+ * Upper bound for the whole Playwright run.
+ *
+ * Playwright's own per-test timeout does not cover the non-test phases (global
+ * setup, the global teardown, a hung reporter or a browser that never dies),
+ * so the run is bounded from the outside as well: the CLI receives a global
+ * timeout and the runner stops waiting a minute later.
+ */
+const PLAYWRIGHT_RUN_TIMEOUT_MS = Number(
+  process.env.PLAYWRIGHT_RUN_TIMEOUT_MS ?? 45 * 60 * 1000,
+);
+/** Grace period between Playwright's global timeout and the runner's own. */
+const PLAYWRIGHT_EXIT_GRACE_MS = 60_000;
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const envPath = resolve(projectRoot, '.env');
@@ -149,6 +163,14 @@ const ownsRunReportDir = !process.env.PLAYWRIGHT_HTML_OUTPUT_DIR;
  */
 const keepArtifacts = process.env.E2E_KEEP_ARTIFACTS === '1';
 
+/**
+ * The exit code of the Playwright run, once it is known.
+ *
+ * A failing run keeps its trace, screenshot and HTML report so the failure can
+ * be diagnosed afterwards; only a successful run removes them.
+ */
+let playwrightExitCode = null;
+
 const port = process.env.E2E_SERVER_PORT ?? String(await getFreePort());
 const baseUrl = `http://127.0.0.1:${port}`;
 const runToken = randomUUID();
@@ -174,10 +196,21 @@ const environment = {
   QA_DEMO_PASSWORD: process.env.QA_DEMO_PASSWORD || readEnvValue(envPath, 'QA_DEMO_PASSWORD'),
   DB_CONNECTION: 'sqlite',
   DB_DATABASE: database,
+  // The disposable runtime owns its cache. `CACHE_STORE=database` keeps the
+  // cache inside the disposable SQLite file, so a rate-limit counter can never
+  // leak between the local app and the E2E run. The prefix adds the second
+  // half of the contract: it is the key namespace the server and the QA
+  // database helper must agree on.
+  CACHE_STORE: 'database',
+  CACHE_PREFIX: `servicehub-e2e-${uuid}`,
   QA_STORAGE_ROOT: storageRoot,
   E2E_HEARTBEAT_FILE: heartbeatFile,
   E2E_CLEANUP_DATABASE: '1',
   E2E_CLEANUP_STORAGE: '1',
+  // The Playwright teardown is the safety net for a runner that dies before
+  // its own cleanup runs. It only ever touches these exact namespaces.
+  E2E_DATABASE_FOR_CLEANUP: database,
+  E2E_STORAGE_FOR_CLEANUP: storageRoot,
   PLAYWRIGHT_HTML_OUTPUT_DIR: process.env.PLAYWRIGHT_HTML_OUTPUT_DIR ?? runReportDir,
 };
 
@@ -310,21 +343,28 @@ function removeHeartbeatFile() {
 function cleanupOwnedArtifacts() {
   const artifacts = [
     { path: database, options: { force: true } },
+    ...sqliteSidecarPaths(database).map((path) => ({ path, options: { force: true } })),
     { path: resolve(projectRoot, storageRoot), options: { recursive: true, force: true } },
     { path: heartbeatFile, options: { force: true } },
   ];
 
-  if (ownsRunOutputDir && !keepArtifacts) {
+  // A failing run keeps its trace, screenshot and HTML report: without them
+  // the failure is not diagnosable. Only a successful run removes them.
+  const runFailed = playwrightExitCode !== null && playwrightExitCode !== 0;
+  const keepRunArtifacts = keepArtifacts || runFailed;
+
+  if (ownsRunOutputDir && !keepRunArtifacts) {
     artifacts.push({ path: runOutputDir, options: { recursive: true, force: true } });
   }
-  if (ownsRunReportDir && !keepArtifacts) {
+  if (ownsRunReportDir && !keepRunArtifacts) {
     artifacts.push({ path: runReportDir, options: { recursive: true, force: true } });
   }
 
   removeArtifacts(artifacts);
 
-  if (keepArtifacts) {
+  if (keepRunArtifacts) {
     console.log(`[run-disposable] Kept Playwright artifacts: ${runOutputDir}`);
+    console.log(`[run-disposable] Kept HTML report: ${runReportDir}`);
   }
 }
 
@@ -390,7 +430,8 @@ function spawnServer() {
 function spawnPlaywright() {
   const { command, args, shell } = resolvePlaywrightCommand();
   const outputArgs = ownsRunOutputDir ? [`--output=${runOutputDir}`] : [];
-  const child = spawn(command, [...args, 'test', '--config=playwright.e2e.config.ts', ...outputArgs, ...playwrightArgs], {
+  const timeoutArgs = [`--global-timeout=${PLAYWRIGHT_RUN_TIMEOUT_MS}`];
+  const child = spawn(command, [...args, 'test', '--config=playwright.e2e.config.ts', ...outputArgs, ...timeoutArgs, ...playwrightArgs], {
     cwd: projectRoot,
     stdio: ['ignore', 'pipe', 'pipe'],
     shell: Boolean(shell),
@@ -408,14 +449,30 @@ function spawnPlaywright() {
   return child;
 }
 
-function waitForExit(child) {
+/**
+ * Waits for the Playwright CLI to exit, with an upper bound.
+ *
+ * A hung worker, a hung reporter or a browser that never dies must not keep
+ * the runner alive forever with the disposable database and storage root still
+ * on disk, so the wait expires and the child is stopped.
+ */
+function waitForExit(child, timeoutMs) {
   return new Promise((resolveExit) => {
     let settled = false;
     const finish = (code) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       resolveExit(code);
     };
+
+    const timer = setTimeout(() => {
+      console.error(
+        `[run-disposable] Playwright did not finish within ${Math.round(timeoutMs / 1000)}s; stopping it.`,
+      );
+      finish(124);
+    }, timeoutMs);
+    timer.unref();
 
     child.once('error', () => finish(1));
     // 'exit' is used instead of 'close': the process can be gone while a
@@ -460,22 +517,11 @@ let interrupted = false;
 function handleSignal() {
   if (interrupted) return;
   interrupted = true;
-  stopProcess(playwright);
-  stopProcess(server);
-  if (heartbeat) {
-    clearInterval(heartbeat);
-    heartbeat = null;
-  }
-  // Removing the heartbeat starts serve.mjs's own shutdown, which stops the
-  // PHP process tree that taskkill does not always reach.
-  removeHeartbeatFile();
-  try {
-    cleanupOwnedArtifacts();
-  } catch (error) {
-    console.error('[run-disposable] Could not remove the disposable QA artifacts.');
-    console.error(error);
-  }
-  process.exit(1);
+
+  // The interrupt path uses the same ordered teardown as a normal finish:
+  // the server has to release the SQLite file before the artifacts can be
+  // removed.
+  cleanupOnce().finally(() => process.exit(1));
 }
 
 let cleanupPromise = null;
@@ -575,7 +621,8 @@ try {
   console.log(`[run-disposable] Playwright artifacts: ${runOutputDir}`);
   console.log(`[run-disposable] HTML report: ${runReportDir}`);
   playwright = spawnPlaywright();
-  const exitCode = await waitForExit(playwright);
+  const exitCode = await waitForExit(playwright, PLAYWRIGHT_RUN_TIMEOUT_MS + PLAYWRIGHT_EXIT_GRACE_MS);
+  playwrightExitCode = exitCode;
   process.exitCode = exitCode;
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

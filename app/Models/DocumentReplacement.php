@@ -5,10 +5,14 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\URL;
 
 class DocumentReplacement extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
+
+    private const SIGNED_URL_TTL_MINUTES = 15;
 
     protected $fillable = [
         'booking_id',
@@ -24,12 +28,18 @@ class DocumentReplacement extends Model
         'reviewed_by_operator_id',
         'reviewed_at',
         'committed_at',
+        'deleted_at',
+        'deleted_by_type',
+        'deleted_by_id',
+        'deletion_reason',
     ];
 
     protected $casts = [
         'file_size' => 'integer',
         'reviewed_at' => 'datetime',
         'committed_at' => 'datetime',
+        'deleted_at' => 'datetime',
+        'deleted_by_id' => 'integer',
     ];
 
     public function booking(): BelongsTo
@@ -78,7 +88,7 @@ class DocumentReplacement extends Model
             return null;
         }
 
-        return route('documents.download', ['encrypted_path' => $this->encrypted_path], false);
+        return $this->signedUrl('documents.download');
     }
 
     public function getStreamUrlAttribute(): ?string
@@ -87,7 +97,16 @@ class DocumentReplacement extends Model
             return null;
         }
 
-        return route('documents.stream', ['encrypted_path' => $this->encrypted_path], false);
+        return $this->signedUrl('documents.stream');
+    }
+
+    private function signedUrl(string $route, int $ttlMinutes = self::SIGNED_URL_TTL_MINUTES): string
+    {
+        return URL::temporarySignedRoute(
+            $route,
+            now()->addMinutes($ttlMinutes),
+            ['encrypted_path' => $this->encrypted_path]
+        );
     }
 
     public function isPending(): bool

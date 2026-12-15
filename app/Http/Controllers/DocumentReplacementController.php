@@ -27,6 +27,10 @@ class DocumentReplacementController extends Controller
             'citizen_notes' => ['required', 'string', 'max:1000'],
         ]);
 
+        if (! $this->bookingBelongsToCustomer($request, $booking)) {
+            abort(403, 'Unauthorized to replace documents for this booking');
+        }
+
         $originalDocument = BookingDocument::findOrFail($request->input('original_document_id'));
 
         // Verify document belongs to this booking
@@ -37,7 +41,7 @@ class DocumentReplacementController extends Controller
         try {
             $replacement = $this->replacementService->stageReplacement(
                 $booking,
-                $request->input('original_document_id'),
+                $originalDocument,
                 $request->file('replacement_file'),
                 $request->input('citizen_notes'),
                 $request->user()
@@ -68,8 +72,12 @@ class DocumentReplacementController extends Controller
     /**
      * Get pending replacements for a booking (for tracking modal).
      */
-    public function index(Booking $booking): JsonResponse
+    public function index(Request $request, Booking $booking): JsonResponse
     {
+        if (! $this->bookingBelongsToCustomer($request, $booking)) {
+            abort(403, 'Unauthorized to view replacements for this booking');
+        }
+
         $replacements = $this->replacementService->getPendingReplacementsForBooking($booking);
 
         return response()->json([
@@ -93,8 +101,12 @@ class DocumentReplacementController extends Controller
     /**
      * Citizen cancels a staged replacement before review.
      */
-    public function cancel(Booking $booking, DocumentReplacement $replacement): JsonResponse
+    public function cancel(Request $request, Booking $booking, DocumentReplacement $replacement): JsonResponse
     {
+        if (! $this->bookingBelongsToCustomer($request, $booking)) {
+            abort(403, 'Unauthorized to cancel replacements for this booking');
+        }
+
         if ($replacement->booking_id !== $booking->id) {
             return response()->json(['error' => 'Replacement not found for this booking'], 404);
         }
@@ -188,8 +200,8 @@ class DocumentReplacementController extends Controller
             return response()->json(['error' => 'Unauthorized'], 401);
         }
 
-        $replacements = DocumentReplacementService::resolve(app())
-            ->getPendingReplacementsForOperator();
+        $replacements = $this->replacementService
+            ->getPendingReplacementsForOperator((int) $operatorId);
 
         return response()->json([
             'replacements' => $replacements->map(function ($r) {
@@ -208,5 +220,10 @@ class DocumentReplacementController extends Controller
                 ];
             }),
         ]);
+    }
+
+    private function bookingBelongsToCustomer(Request $request, Booking $booking): bool
+    {
+        return $request->user() !== null && $booking->user_id === $request->user()->id;
     }
 }

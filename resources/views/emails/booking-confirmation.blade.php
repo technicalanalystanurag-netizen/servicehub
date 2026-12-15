@@ -54,7 +54,7 @@
             <div class="note-box">
                 <strong>📋 Important Notes:</strong><br>
                 • Save your Tracking Code: <strong>{{ $booking->tracking_code }}</strong> for future reference<br>
-                • This is our service desk fee only. Official government fees are paid directly to the respective portal<br>
+                • {{ config('ui.disclosure.government_fee_inline') }}<br>
                 • You will receive WhatsApp updates on <strong>{{ $booking->whatsapp_number }}</strong><br>
                 • Track your application anytime using the button above<br>
                 • Approval is decided by the relevant government authority, not by {{ config('ui.brand.name', 'Digital Cafe Online') }}

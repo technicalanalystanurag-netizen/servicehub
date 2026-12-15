@@ -101,9 +101,9 @@ COPY --from=dependencies /var/www/html/vendor ./vendor
 # Copy application code
 COPY . .
 
-# Copy built frontend assets
+# Copy built frontend assets (Vite emits public/build + .vite/manifest.json;
+# there is no Laravel Mix manifest in this project).
 COPY --from=frontend /var/www/html/public/build ./public/build
-COPY --from=frontend /var/www/html/public/mix-manifest.json ./public/mix-manifest.json
 
 # Copy configuration files
 COPY docker/supervisor/supervisord.conf /etc/supervisor/conf.d/supervisord.conf

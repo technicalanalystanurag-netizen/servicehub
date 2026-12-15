@@ -14,7 +14,8 @@
         "laravel/pulse": "^1.12",
         "laravel/scout": "^11.11",
         "laravel/tinker": "^2.10.1",
-        "meilisearch/meilisearch-php": "^1.17"
+        "meilisearch/meilisearch-php": "^1.17",
+        "simplesoftwareio/simple-qrcode": "^4.2"
     },
     "require-dev": {
         "darkaonline/l5-swagger": "9.0",

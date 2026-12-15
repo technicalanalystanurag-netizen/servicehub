@@ -309,17 +309,20 @@ class BookingTransitionServiceTest extends TestCase
     #[Test]
     public function audit_log_is_written_for_transition(): void
     {
+        $booking = Booking::factory()->create([
+            'status' => 'pending',
+            'user_id' => $this->customer->id,
+        ]);
+
+        // The expectation is installed after the booking is created so it
+        // asserts the transition log specifically; booking creation performs
+        // its own pricing logging.
         Log::shouldReceive('info')->once()->withArgs(function ($message, $context) {
             return str_contains($message, 'Booking transitioned') &&
                 isset($context['booking_id']) &&
                 isset($context['from_status']) &&
                 isset($context['to_status']);
         });
-
-        $booking = Booking::factory()->create([
-            'status' => 'pending',
-            'user_id' => $this->customer->id,
-        ]);
 
         $this->service->transition(
             $booking,

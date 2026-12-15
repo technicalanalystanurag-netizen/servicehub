@@ -3,16 +3,22 @@
 namespace App\Services;
 
 use App\Models\Booking;
+use App\Models\BookingStatusHistory;
+use App\Models\BusinessLedgerEntry;
+use App\Models\PaymentTransaction;
 use App\Models\Refund;
 use App\Models\User;
 use Exception;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
+use RuntimeException;
+use Throwable;
 
 class RefundService
 {
+    public const AMOUNT_TOLERANCE = 0.009;
+
     public const REFUND_REASONS = [
         'cancelled_by_customer' => 'Cancelled by customer before processing',
         'operator_unavailable' => 'No operator available for the service',
@@ -38,7 +44,10 @@ class RefundService
 
     public function __construct(
         protected CashfreeService $cashfreeService,
-        protected RefundTransitionService $refundTransitionService
+        protected RefundTransitionService $refundTransitionService,
+        protected PaymentTransitionService $paymentTransitionService,
+        protected AuditLogger $audit,
+        protected RefundBasisService $refundBasisService
     ) {}
 
     /**
@@ -53,15 +62,26 @@ class RefundService
 
         // Check for existing pending refund
         $existingRefund = Refund::where('booking_id', $booking->id)
-            ->whereIn('status', ['requested', 'under_review', 'approved', 'processing'])
+            ->whereIn('status', [
+                'requested',
+                'under_review',
+                'approved',
+                'processing',
+                'partially_refunded',
+                'refunded',
+            ])
             ->first();
 
         if ($existingRefund) {
             throw new Exception('A refund request is already pending for this booking');
         }
 
-        // Calculate refund amount (distinguishes govt fee from cafe charge)
+        // Calculate the amount from the accepted immutable snapshot.
         $refundAmount = $this->calculateRefundAmount($booking, $reason);
+
+        if ($refundAmount <= 0) {
+            throw new Exception('This booking has no refundable amount under the published policy');
+        }
 
         return DB::transaction(function () use ($booking, $reason, $requestedBy, $notes, $refundAmount) {
             $refund = Refund::create([
@@ -145,47 +165,114 @@ class RefundService
     }
 
     /**
-     * Process an approved refund: move it through processing to refunded.
+     * Process an approved refund through Cashfree.
+     *
+     * The local request only starts the refund. A terminal state is applied
+     * only after Cashfree returns a verified matching result.
      */
     public function processRefund(int $refundId, ?int $adminId = null): Refund
     {
-        $refund = Refund::with('booking')->findOrFail($refundId);
+        $refund = Refund::with(['booking', 'booking.paymentTransactions'])->findOrFail($refundId);
 
-        if ($refund->status !== 'approved') {
+        if ($refund->status !== RefundTransitionService::STATUS_APPROVED) {
             throw new Exception('Only an approved refund can be processed');
         }
 
         $actor = $adminId ? User::find($adminId) : null;
+        $booking = $refund->booking;
+        $gatewayRefundId = $this->refundIdentifier($refund);
 
-        if ($refund->booking->payment_id && $refund->booking->cashfree_order_id) {
-            $this->processCashfreeRefund($refund);
-        } else {
-            // Manual payouts follow the same processing -> refunded path so the
-            // audit trail is identical to gateway refunds.
-            $this->refundTransitionService->transition(
-                $refund,
-                'processing',
-                $actor,
-                'admin',
-                'Manual refund started'
+        if (! $booking->payment_id || ! $booking->cashfree_order_id) {
+            $this->startRefundProcessing($refund, $actor, $gatewayRefundId);
+            $this->markPaymentReconciliation(
+                $booking->fresh(),
+                'Gateway evidence is required before a refund can be completed.'
             );
 
-            $refund = $refund->fresh();
-
-            $this->refundTransitionService->transition(
-                $refund,
-                'refunded',
-                $actor,
-                'admin',
-                'Manual refund completed'
-            );
+            throw new RuntimeException('Gateway evidence is required before a refund can be completed.');
         }
 
-        $refund = $refund->fresh();
+        $this->startRefundProcessing($refund, $actor, $gatewayRefundId);
 
-        $refund->booking->update(['refund_status' => 'refunded']);
+        try {
+            $gatewayRefund = $this->cashfreeService->createRefund(
+                $booking->cashfree_order_id,
+                $booking->payment_id,
+                (float) $refund->refund_amount,
+                $gatewayRefundId
+            );
 
-        return $refund;
+            $this->applyGatewayRefund($refund->fresh(), $gatewayRefund, $actor);
+        } catch (RuntimeException $exception) {
+            $this->markPaymentReconciliation($booking->fresh(), $exception->getMessage());
+
+            throw $exception;
+        } catch (Throwable $exception) {
+            Log::error('Cashfree refund processing failed', [
+                'refund_id' => $refund->id,
+                'booking_id' => $booking->id,
+                'exception' => $exception::class,
+                'error' => $exception->getMessage(),
+                'file' => $exception->getFile(),
+                'line' => $exception->getLine(),
+            ]);
+            $this->markPaymentReconciliation($booking->fresh(), $exception->getMessage());
+
+            throw new RuntimeException($exception->getMessage(), 0, $exception);
+        }
+
+        return $refund->fresh();
+    }
+
+    /**
+     * Reconcile a refund that is already processing with Cashfree's
+     * authoritative status. This never creates a second gateway refund and
+     * never completes the local refund without matching gateway evidence.
+     */
+    public function reconcileProcessingRefund(int $refundId, ?int $adminId = null): Refund
+    {
+        $refund = Refund::with(['booking', 'booking.paymentTransactions'])->findOrFail($refundId);
+
+        if ($refund->status !== RefundTransitionService::STATUS_PROCESSING) {
+            throw new Exception('Only a processing refund can be reconciled.');
+        }
+
+        $booking = $refund->booking;
+        $actor = $adminId ? User::find($adminId) : null;
+
+        if (! $booking->payment_id || ! $booking->cashfree_order_id) {
+            $this->markPaymentReconciliation(
+                $booking->fresh(),
+                'Gateway evidence is required before a refund can be completed.'
+            );
+
+            throw new RuntimeException('Gateway evidence is required before a refund can be completed.');
+        }
+
+        try {
+            $gatewayRefund = $this->cashfreeService->fetchRefundStatus(
+                $booking->cashfree_order_id,
+                $this->refundIdentifier($refund)
+            );
+
+            $this->applyGatewayRefund($refund->fresh(), $gatewayRefund, $actor);
+        } catch (RuntimeException|\InvalidArgumentException $exception) {
+            $this->markPaymentReconciliation($booking->fresh(), $exception->getMessage());
+
+            throw $exception;
+        } catch (Throwable $exception) {
+            Log::error('Cashfree refund reconciliation failed', [
+                'refund_id' => $refund->id,
+                'booking_id' => $booking->id,
+                'exception' => $exception::class,
+                'error' => $exception->getMessage(),
+            ]);
+            $this->markPaymentReconciliation($booking->fresh(), $exception->getMessage());
+
+            throw new RuntimeException($exception->getMessage(), 0, $exception);
+        }
+
+        return $refund->fresh();
     }
 
     /**
@@ -227,65 +314,357 @@ class RefundService
     }
 
     /**
-     * Process refund via Cashfree
+     * Apply a verified Cashfree refund result.
+     *
+     * `$eventOutcome` carries the outcome of a signed gateway event that does
+     * not repeat the refund status inside the payload (REFUND_SUCCESS and
+     * REFUND_FAILED). The gateway evidence is still validated against the
+     * local refund before the outcome is applied.
+     *
+     * @param  array<string, mixed>  $gatewayRefund
      */
-    protected function processCashfreeRefund(Refund $refund): void
+    protected function applyGatewayRefund(Refund $refund, array $gatewayRefund, ?User $actor, ?string $eventOutcome = null): void
     {
-        try {
-            // This would use Cashfree's refund API
-            // $this->cashfreeService->createRefund(
-            //     $refund->booking->cashfree_order_id,
-            //     $refund->booking->payment_id,
-            //     $refund->refund_amount,
-            //     $refund->id
-            // );
+        $this->validateGatewayRefund($refund, $gatewayRefund);
 
-            // Transition to processing
-            $this->refundTransitionService->transition(
-                $refund,
-                'processing',
-                null,
-                'system',
-                'Refund processing via Cashfree gateway'
-            );
+        $status = strtoupper((string) ($gatewayRefund['refund_status'] ?? ''));
 
-            $refund = $refund->fresh();
+        if ($eventOutcome === 'success') {
+            $this->completeVerifiedRefund($refund, $gatewayRefund, $actor);
 
-            // Simulate Cashfree refund (manual processing for now)
-            $this->refundTransitionService->transition(
-                $refund,
-                'refunded',
-                null,
-                'system',
-                'Refund completed via Cashfree gateway'
-            );
+            return;
+        }
 
-            $refund = $refund->fresh();
-            $refund->update([
-                'cashfree_refund_id' => 'manual_'.Str::random(12),
-                'completed_at' => now(),
-            ]);
+        if ($eventOutcome === 'failed') {
+            $reason = (string) ($gatewayRefund['status_description'] ?? 'Cashfree refund failed');
 
-            Log::info('Cashfree refund processed', [
+            if ($refund->status === RefundTransitionService::STATUS_PROCESSING) {
+                $this->refundTransitionService->transition(
+                    $refund,
+                    RefundTransitionService::STATUS_FAILED,
+                    $actor,
+                    'system',
+                    $reason
+                );
+            }
+
+            $refund->fresh()->update(['failure_reason' => $reason]);
+
+            return;
+        }
+
+        if (in_array($status, ['PENDING', 'PENDING_APPROVAL', 'ONHOLD'], true)) {
+            Log::info('Cashfree refund remains processing', [
                 'refund_id' => $refund->id,
                 'booking_id' => $refund->booking_id,
-                'amount' => $refund->refund_amount,
-                'cashfree_refund_id' => $refund->cashfree_refund_id,
+                'refund_status' => $status,
             ]);
-        } catch (Exception $e) {
-            Log::error('Cashfree refund failed', [
+
+            return;
+        }
+
+        if (in_array($status, ['REJECTED', 'CANCELLED'], true)) {
+            if ($refund->status === RefundTransitionService::STATUS_PROCESSING) {
+                $this->refundTransitionService->transition(
+                    $refund,
+                    RefundTransitionService::STATUS_FAILED,
+                    $actor,
+                    'system',
+                    (string) ($gatewayRefund['status_description'] ?? "Cashfree refund {$status}")
+                );
+            }
+
+            $refund->fresh()->update([
+                'failure_reason' => (string) ($gatewayRefund['status_description'] ?? "Cashfree refund {$status}"),
+            ]);
+
+            return;
+        }
+
+        if ($status !== 'SUCCESS') {
+            $message = "Unsupported Cashfree refund status '{$status}'.";
+            $this->markPaymentReconciliation($refund->booking->fresh(), $message);
+
+            throw new RuntimeException($message);
+        }
+
+        $this->completeVerifiedRefund($refund, $gatewayRefund, $actor);
+    }
+
+    /**
+     * Reconcile a signed Cashfree refund webhook.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function reconcileRefundWebhook(array $data, ?string $eventOutcome = null): void
+    {
+        $refundId = trim((string) ($data['refund_id'] ?? ''));
+        $orderId = trim((string) ($data['order_id'] ?? ''));
+        $data['payment_id'] = (string) ($data['payment_id'] ?? $data['cf_payment_id'] ?? '');
+
+        $refund = Refund::with('booking')->where('cashfree_refund_id', $refundId)->first();
+
+        if (! $refund) {
+            $booking = Booking::where('cashfree_order_id', $orderId)->first();
+            if ($booking) {
+                $this->markPaymentReconciliation(
+                    $booking,
+                    'Cashfree refund webhook could not be matched to a local refund.'
+                );
+            }
+
+            Log::warning('Cashfree refund webhook could not be matched', [
+                'refund_id' => $refundId,
+                'order_id' => $orderId,
+            ]);
+
+            return;
+        }
+
+        try {
+            $this->applyGatewayRefund($refund, $data, null, $eventOutcome);
+        } catch (RuntimeException|\InvalidArgumentException $exception) {
+            $this->markPaymentReconciliation($refund->booking->fresh(), $exception->getMessage());
+
+            Log::warning('Cashfree refund webhook mismatch', [
                 'refund_id' => $refund->id,
-                'error' => $e->getMessage(),
+                'booking_id' => $refund->booking_id,
+                'error' => $exception->getMessage(),
             ]);
+        }
+    }
+
+    protected function startRefundProcessing(Refund $refund, ?User $actor, string $gatewayRefundId): void
+    {
+        if ($refund->status === RefundTransitionService::STATUS_APPROVED) {
             $this->refundTransitionService->transition(
                 $refund,
-                'failed',
+                RefundTransitionService::STATUS_PROCESSING,
+                $actor,
+                'admin',
+                'Refund processing via Cashfree gateway'
+            );
+        }
+
+        $refund->fresh()->update(['cashfree_refund_id' => $gatewayRefundId]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $gatewayRefund
+     */
+    protected function validateGatewayRefund(Refund $refund, array $gatewayRefund): void
+    {
+        $booking = $refund->booking;
+        $expectedRefundId = $this->refundIdentifier($refund);
+        $expectedOrderId = (string) $booking->cashfree_order_id;
+        $expectedPaymentId = (string) $booking->payment_id;
+        $expectedAmount = (float) $refund->refund_amount;
+        $receivedAmount = (float) ($gatewayRefund['refund_amount'] ?? 0);
+        $expectedCurrency = $this->expectedCurrency($booking);
+        $receivedCurrency = strtoupper((string) ($gatewayRefund['refund_currency'] ?? ''));
+
+        $mismatches = [];
+
+        if ((string) ($gatewayRefund['refund_id'] ?? '') !== $expectedRefundId) {
+            $mismatches[] = 'refund id';
+        }
+
+        if ((string) ($gatewayRefund['order_id'] ?? '') !== $expectedOrderId) {
+            $mismatches[] = 'order id';
+        }
+
+        if ((string) ($gatewayRefund['payment_id'] ?? '') !== $expectedPaymentId) {
+            $mismatches[] = 'payment id';
+        }
+
+        if (abs($receivedAmount - $expectedAmount) > self::AMOUNT_TOLERANCE) {
+            $mismatches[] = 'amount';
+        }
+
+        if ($receivedCurrency !== $expectedCurrency) {
+            $mismatches[] = 'currency';
+        }
+
+        if ($mismatches !== []) {
+            throw new RuntimeException(
+                'Cashfree refund response mismatch: '.implode(', ', $mismatches).'.'
+            );
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $gatewayRefund
+     */
+    protected function completeVerifiedRefund(Refund $refund, array $gatewayRefund, ?User $actor): void
+    {
+        DB::transaction(function () use ($refund, $gatewayRefund, $actor): void {
+            $currentRefund = Refund::with('booking')->findOrFail($refund->id);
+
+            if (in_array($currentRefund->status, [
+                RefundTransitionService::STATUS_REFUNDED,
+                RefundTransitionService::STATUS_PARTIALLY_REFUNDED,
+            ], true)) {
+                return;
+            }
+
+            if ($currentRefund->status !== RefundTransitionService::STATUS_PROCESSING) {
+                $this->refundTransitionService->transition(
+                    $currentRefund,
+                    RefundTransitionService::STATUS_PROCESSING,
+                    $actor,
+                    'system',
+                    'Verified Cashfree refund result received'
+                );
+                $currentRefund = $currentRefund->fresh();
+            }
+
+            $refundAmount = (float) $gatewayRefund['refund_amount'];
+            $targetStatus = $this->refundTargetStatus($currentRefund, $refundAmount);
+
+            try {
+                $this->refundTransitionService->transition(
+                    $currentRefund,
+                    $targetStatus,
+                    $actor,
+                    'system',
+                    'Verified Cashfree refund result received'
+                );
+            } catch (\InvalidArgumentException $exception) {
+                $latest = $currentRefund->fresh();
+                if (in_array($latest->status, [
+                    RefundTransitionService::STATUS_REFUNDED,
+                    RefundTransitionService::STATUS_PARTIALLY_REFUNDED,
+                ], true)) {
+                    return;
+                }
+
+                throw $exception;
+            }
+
+            $booking = $currentRefund->fresh()->booking;
+            if ($booking->payment_status !== $targetStatus) {
+                $this->paymentTransitionService->transition(
+                    $booking,
+                    $targetStatus,
+                    $actor,
+                    'system',
+                    'Verified Cashfree refund result received'
+                );
+            }
+
+            PaymentTransaction::where('booking_id', $booking->id)
+                ->where('gateway_payment_id', $booking->payment_id)
+                ->where('status', PaymentTransaction::STATUS_SUCCESS)
+                ->update(['status' => $targetStatus]);
+
+            BusinessLedgerEntry::firstOrCreate(
+                [
+                    'booking_id' => $booking->id,
+                    'entry_type' => BusinessLedgerEntry::TYPE_REVERSAL,
+                    'reference' => $this->refundIdentifier($currentRefund),
+                ],
+                [
+                    'quotation_id' => $booking->quotation_id,
+                    'customer_id' => $booking->user_id,
+                    'amount' => $refundAmount,
+                    'currency' => $this->expectedCurrency($booking),
+                    'direction' => BusinessLedgerEntry::DIRECTION_DEBIT,
+                    'description' => 'Cashfree refund - booking '.$booking->tracking_code,
+                    'recorded_at' => now(),
+                    'recorded_by' => $actor?->id,
+                ]
+            );
+
+            Log::info('Verified Cashfree refund applied', [
+                'refund_id' => $currentRefund->id,
+                'booking_id' => $booking->id,
+                'amount' => $refundAmount,
+                'refund_status' => $targetStatus,
+            ]);
+        });
+    }
+
+    protected function refundTargetStatus(Refund $refund, float $refundAmount): string
+    {
+        $refundableBasis = $this->refundableAmount($refund->booking);
+
+        if ($refundableBasis === null) {
+            throw new RuntimeException(
+                'This booking has no verified refund basis; reconciliation is required before any refund.'
+            );
+        }
+
+        return $refundAmount + self::AMOUNT_TOLERANCE >= $refundableBasis
+            ? RefundTransitionService::STATUS_REFUNDED
+            : RefundTransitionService::STATUS_PARTIALLY_REFUNDED;
+    }
+
+    protected function markPaymentReconciliation(Booking $booking, string $reason): void
+    {
+        if ($booking->payment_status === PaymentTransitionService::STATUS_RECONCILIATION_REQUIRED) {
+            return;
+        }
+
+        try {
+            $this->paymentTransitionService->transition(
+                $booking,
+                PaymentTransitionService::STATUS_RECONCILIATION_REQUIRED,
                 null,
                 'system',
-                $e->getMessage()
+                $reason
             );
-            throw $e;
+        } catch (\InvalidArgumentException) {
+            DB::transaction(function () use ($booking, $reason): void {
+                $lockedBooking = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
+
+                if ($lockedBooking->payment_status === PaymentTransitionService::STATUS_RECONCILIATION_REQUIRED) {
+                    return;
+                }
+
+                $fromStatus = $lockedBooking->payment_status;
+                $lockedBooking->update([
+                    'payment_status' => PaymentTransitionService::STATUS_RECONCILIATION_REQUIRED,
+                ]);
+
+                BookingStatusHistory::create([
+                    'booking_id' => $lockedBooking->id,
+                    'from_status' => $fromStatus,
+                    'to_status' => PaymentTransitionService::STATUS_RECONCILIATION_REQUIRED,
+                    'actor_type' => 'system',
+                    'actor_id' => null,
+                    'actor_name' => 'System',
+                    'note' => $reason,
+                ]);
+
+                $this->audit->log(
+                    'payment.reconciliation_required',
+                    $lockedBooking,
+                    "Payment for booking {$lockedBooking->tracking_code} requires reconciliation.",
+                    [
+                        'booking_id' => $lockedBooking->id,
+                        'tracking_code' => $lockedBooking->tracking_code,
+                        'from_status' => $fromStatus,
+                        'to_status' => PaymentTransitionService::STATUS_RECONCILIATION_REQUIRED,
+                        'reason' => $reason,
+                    ]
+                );
+            });
         }
+    }
+
+    protected function expectedCurrency(Booking $booking): string
+    {
+        $transaction = $booking->paymentTransactions()
+            ->where('gateway_payment_id', $booking->payment_id)
+            ->latest('id')
+            ->first();
+
+        return strtoupper((string) ($transaction?->currency ?? 'INR'));
+    }
+
+    protected function refundIdentifier(Refund $refund): string
+    {
+        return 'refund_'.$refund->id;
     }
 
     /**
@@ -293,14 +672,26 @@ class RefundService
      */
     public function isEligibleForRefund(Booking $booking): bool
     {
-        // Cannot refund if already refunded
-        if ($booking->refund_status === 'completed') {
+        // Cannot refund if already refunded or partially refunded.
+        if (in_array($booking->refund_status, [
+            'refunded',
+            'refund_completed',
+            'partially_refunded',
+            'refund_partially_refunded',
+        ], true)) {
             return false;
         }
 
         // Cannot refund if already has pending/approved/refunded refund
         $existingRefund = Refund::where('booking_id', $booking->id)
-            ->whereIn('status', ['requested', 'under_review', 'approved', 'processing', 'refunded'])
+            ->whereIn('status', [
+                'requested',
+                'under_review',
+                'approved',
+                'processing',
+                'partially_refunded',
+                'refunded',
+            ])
             ->exists();
 
         if ($existingRefund) {
@@ -334,41 +725,27 @@ class RefundService
      */
     public function calculateRefundAmount(Booking $booking, string $reason): float
     {
-        $quotation = $booking->quotation;
-        $govtFee = $quotation ? (float) $quotation->government_fee : 0;
-        $cafeCharge = $quotation ? (float) $quotation->cafe_service_charge : (float) $booking->total_amount;
-        $totalAmount = $govtFee + $cafeCharge;
+        $refundableAmount = $this->refundableAmount($booking);
 
-        // Full refund for these reasons
-        $fullRefundReasons = [
-            'cancelled_by_customer',
-            'operator_unavailable',
-            'service_unavailable',
-            'payment_failed',
-            'duplicate_payment',
-            'service_cancelled',
-        ];
-
-        if (in_array($reason, $fullRefundReasons)) {
-            return $totalAmount;
+        if ($refundableAmount === null) {
+            throw new Exception(
+                'This booking has no verified refund basis; reconciliation is required before any refund.'
+            );
         }
 
-        // Partial refund for customer request after operator assigned
         if ($reason === 'customer_request') {
-            // If operator already assigned and started work, partial refund
-            if (in_array($booking->status, ['in_progress', 'needs_info', 'completion_review'])) {
-                // Refund cafe charge only (govt fee may not be refundable)
-                // 50% of cafe charge for work in progress
-                return round($cafeCharge * 0.5, 2);
+            if ($this->customerRequestHasCompletedWork($booking)) {
+                return 0.00;
             }
 
-            // Full refund of cafe charge if not started (govt fee may not be refundable)
-            return $cafeCharge;
+            if (in_array($booking->status, ['assigned', 'in_progress', 'needs_info'], true)) {
+                return round($refundableAmount * 0.5, 2);
+            }
+
+            return $refundableAmount;
         }
 
-        // Default: refund cafe charge only (govt fee not refundable unless
-        // specifically stated otherwise)
-        return $cafeCharge;
+        return $refundableAmount;
     }
 
     /**
@@ -377,16 +754,16 @@ class RefundService
      */
     public function calculatePartialRefundAmount(Booking $booking, float $requestedAmount): float
     {
-        $quotation = $booking->quotation;
-        $govtFee = $quotation ? (float) $quotation->government_fee : 0;
-        $cafeCharge = $quotation ? (float) $quotation->cafe_service_charge : (float) $booking->total_amount;
-        $totalAmount = $govtFee + $cafeCharge;
+        $maxRefundable = $this->refundableAmount($booking);
 
-        // Refund amount cannot exceed total paid amount
-        $maxRefundable = $totalAmount;
+        if ($maxRefundable === null) {
+            throw new Exception(
+                'This booking has no verified refund basis; reconciliation is required before any refund.'
+            );
+        }
 
         if ($requestedAmount > $maxRefundable) {
-            Log::warning('Refund amount exceeds total paid amount', [
+            Log::warning('Refund amount exceeds the refundable basis', [
                 'booking_id' => $booking->id,
                 'requested' => $requestedAmount,
                 'max_refundable' => $maxRefundable,
@@ -396,6 +773,23 @@ class RefundService
         }
 
         return round($requestedAmount, 2);
+    }
+
+    /**
+     * The accepted snapshot is the financial source of truth. Government fee
+     * is excluded because it is not Digital Cafe revenue and is not refunded.
+     *
+     * A booking without an accepted pricing snapshot has no verifiable basis
+     * and is never priced from a bare booking total.
+     */
+    protected function refundableAmount(Booking $booking): ?float
+    {
+        return $this->refundBasisService->refundableAmount($booking);
+    }
+
+    protected function customerRequestHasCompletedWork(Booking $booking): bool
+    {
+        return in_array($booking->status, ['completion_review', 'completed'], true);
     }
 
     /**
@@ -462,15 +856,29 @@ class RefundService
      */
     public function getRefundStats(): array
     {
+        $pendingStatuses = [
+            RefundTransitionService::STATUS_REQUESTED,
+            RefundTransitionService::STATUS_UNDER_REVIEW,
+        ];
+        $unresolvedStatuses = [
+            ...$pendingStatuses,
+            RefundTransitionService::STATUS_APPROVED,
+            RefundTransitionService::STATUS_PROCESSING,
+        ];
+        $completedStatuses = [
+            RefundTransitionService::STATUS_REFUNDED,
+            RefundTransitionService::STATUS_PARTIALLY_REFUNDED,
+        ];
+
         return [
             'total_requests' => Refund::count(),
-            'pending' => Refund::where('status', 'pending')->count(),
-            'approved' => Refund::where('status', 'approved')->count(),
-            'rejected' => Refund::where('status', 'rejected')->count(),
-            'completed' => Refund::where('status', 'completed')->count(),
-            'failed' => Refund::where('status', 'failed')->count(),
-            'total_amount' => Refund::whereIn('status', ['completed'])->sum('refund_amount'),
-            'pending_amount' => Refund::where('status', 'pending')->sum('refund_amount'),
+            'pending' => Refund::whereIn('status', $pendingStatuses)->count(),
+            'approved' => Refund::where('status', RefundTransitionService::STATUS_APPROVED)->count(),
+            'rejected' => Refund::where('status', RefundTransitionService::STATUS_REJECTED)->count(),
+            'completed' => Refund::whereIn('status', $completedStatuses)->count(),
+            'failed' => Refund::where('status', RefundTransitionService::STATUS_FAILED)->count(),
+            'total_amount' => Refund::whereIn('status', $completedStatuses)->sum('refund_amount'),
+            'pending_amount' => Refund::whereIn('status', $unresolvedStatuses)->sum('refund_amount'),
         ];
     }
 }

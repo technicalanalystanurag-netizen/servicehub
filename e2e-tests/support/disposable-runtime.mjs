@@ -107,6 +107,18 @@ export function removeWithRetry(path, options) {
 }
 
 /**
+ * Returns the SQLite sidecar files that belong to a database path.
+ *
+ * A process that is killed in the middle of a transaction leaves a rollback
+ * journal behind, and a WAL database leaves `-wal` and `-shm` files. Those
+ * files are part of the disposable runtime, so they have to be removed with
+ * the database itself; a surviving `-wal` file can also retain data.
+ */
+export function sqliteSidecarPaths(databasePath) {
+    return [`${databasePath}-journal`, `${databasePath}-wal`, `${databasePath}-shm`];
+}
+
+/**
  * Attempts every cleanup target before reporting failures.
  *
  * A locked SQLite file must not prevent the storage directory, heartbeat, or

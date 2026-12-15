@@ -3,7 +3,7 @@ import { closeSync, existsSync, mkdirSync, openSync, rmSync, statSync } from 'no
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
-import { removeArtifacts } from './disposable-runtime.mjs';
+import { removeArtifacts, sqliteSidecarPaths } from './disposable-runtime.mjs';
 
 const database = process.env.DB_DATABASE
   ? (isAbsolute(process.env.DB_DATABASE) ? resolve(process.env.DB_DATABASE) : resolve(process.env.DB_DATABASE))
@@ -95,6 +95,9 @@ const environment = {
   QUEUE_CONNECTION: 'database',
   SESSION_DRIVER: 'database',
   CACHE_STORE: 'database',
+  // The runner owns the cache prefix so the disposable runtime never shares
+  // cache keys with the developer's own local application.
+  CACHE_PREFIX: process.env.CACHE_PREFIX ?? 'servicehub-e2e',
   // The disposable runtime is self-contained: it never depends on a running
   // Meilisearch instance, so the desk search always resolves against the
   // temporary SQLite database instead of an external index.
@@ -120,6 +123,11 @@ function cleanup() {
 
   if (cleanupDatabase && database.startsWith(temporaryDatabasePrefix)) {
     artifacts.push({ path: database, options: { force: true } });
+    // A rollback journal or a WAL file belongs to the disposable database and
+    // has to disappear with it; a surviving `-wal` file can retain data.
+    for (const sidecar of sqliteSidecarPaths(database)) {
+      artifacts.push({ path: sidecar, options: { force: true } });
+    }
   }
   if (cleanupStorage && disposableStorageName.test(basename(storageRoot)) && storageRoot.startsWith(storageBase)) {
     artifacts.push({ path: storageRoot, options: { recursive: true, force: true } });
@@ -206,7 +214,14 @@ function stopPhpProcess(child, signal = 'SIGTERM') {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
 
   if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    const result = spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    if (result.status !== 0) {
+      // A failed taskkill leaves the PHP process behind, so the watchdog
+      // reports it instead of pretending the tree is gone.
+      console.error(
+        `[serve] taskkill could not stop the process tree ${child.pid} (exit code ${result.status ?? 'unknown'}).`,
+      );
+    }
     return;
   }
 
@@ -275,16 +290,14 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) {
 function startHeartbeatWatchdog() {
   if (!heartbeatFile) return;
 
-  let heartbeatSeen = false;
   const timer = setInterval(() => {
     let staleFor = Number.POSITIVE_INFINITY;
     try {
       staleFor = Date.now() - statSync(heartbeatFile).mtimeMs;
-      heartbeatSeen = true;
     } catch {
-      // The heartbeat file is gone. That only means "the runner is gone" when
-      // it was there before.
-      if (!heartbeatSeen) return;
+      // The heartbeat file is gone. The runner writes it before it spawns
+      // this wrapper, so a missing file means the runner is gone - even when
+      // this process never saw the file itself.
     }
 
     if (staleFor < HEARTBEAT_STALE_MS) return;

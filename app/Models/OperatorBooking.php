@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,6 +10,19 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class OperatorBooking extends Model
 {
     use HasFactory;
+
+    /**
+     * Assignment states in which the operator is still working the booking.
+     *
+     * A closed assignment (rejected, completed) must not keep granting
+     * access to the booking's identity documents and receipts.
+     */
+    public const LIVE_STATUSES = [
+        'pending',
+        'accepted',
+        'in_progress',
+        'needs_info',
+    ];
 
     protected $fillable = [
         'booking_id',
@@ -38,6 +52,17 @@ class OperatorBooking extends Model
     public function operator(): BelongsTo
     {
         return $this->belongsTo(Operator::class);
+    }
+
+    /**
+     * Limit the query to assignments that are still live.
+     *
+     * @param  Builder  $query
+     * @return Builder
+     */
+    public function scopeLive($query)
+    {
+        return $query->whereIn('status', self::LIVE_STATUSES);
     }
 
     /**

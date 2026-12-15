@@ -16,7 +16,7 @@ export interface QaBookingState {
    * encrypted (for example the generated payment receipt).
    */
   plaintextDocuments: number;
-  /** Documents stored on another disk, for example the public operator proof. */
+  /** Documents stored on another disk than the encrypted document disk. */
   otherDiskDocuments: number;
   qaNotifications: number;
 }
@@ -288,6 +288,14 @@ export function resetQaRateLimiters(): void {
     '}',
     '$limiter = app(\\Illuminate\\Cache\\RateLimiter::class);',
     '$prefix = (string) config("cache.prefix");',
+    // The cache store prefixes every key, so the discovery below only finds
+    // the counters when it uses the very prefix the server writes with. A
+    // mismatch would empty the discovery, delete nothing and still report a
+    // clean reset, so it is rejected up front.
+    '$expectedPrefix = (string) getenv("CACHE_PREFIX");',
+    'if ($expectedPrefix !== "" && $prefix !== $expectedPrefix) {',
+    '  throw new \\RuntimeException("The rate-limiter reset uses the cache prefix [" . $prefix . "] but the QA server uses [" . $expectedPrefix . "].");',
+    '}',
     '$rows = \\Illuminate\\Support\\Facades\\DB::table("cache")->pluck("key")->all();',
     // The cache store prefixes every key, so the unprefixed key is compared.
     '$unprefix = function ($rawKey) use ($prefix) {',

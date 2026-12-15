@@ -108,6 +108,52 @@ class SlaServiceTest extends TestCase
     }
 
     #[Test]
+    public function duration_minutes_is_the_elapsed_time_since_the_booking_was_created(): void
+    {
+        $booking = Booking::factory()->create([
+            'service_id' => $this->service->id,
+            'user_id' => $this->admin->id,
+            'status' => 'pending',
+        ]);
+
+        $event = $this->slaService->recordEvent(
+            $booking,
+            'request_received',
+            'request',
+            $booking->created_at->copy()->addHours(25)
+        );
+
+        $this->assertSame(
+            25 * 60,
+            $event->duration_minutes,
+            'duration_minutes must be the positive elapsed time since booking creation.'
+        );
+    }
+
+    #[Test]
+    public function duration_minutes_is_never_negative_for_an_event_older_than_the_booking(): void
+    {
+        $booking = Booking::factory()->create([
+            'service_id' => $this->service->id,
+            'user_id' => $this->admin->id,
+            'status' => 'pending',
+        ]);
+
+        $event = $this->slaService->recordEvent(
+            $booking,
+            'request_received',
+            'request',
+            $booking->created_at->copy()->subHours(3)
+        );
+
+        $this->assertSame(
+            0,
+            $event->duration_minutes,
+            'duration_minutes must never be negative; the column is an unsigned integer.'
+        );
+    }
+
+    #[Test]
     public function get_sla_minutes_uses_service_config(): void
     {
         $booking = Booking::factory()->create([

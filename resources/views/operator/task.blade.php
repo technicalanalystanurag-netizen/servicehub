@@ -56,9 +56,10 @@
         <h3 class="text-lg font-bold text-gray-900 mb-4">Update Task Status</h3>
         <form method="POST" action="{{ route('operator.tasks.status', $booking) }}" class="space-y-4">
             @csrf
+            @method('PATCH')
             <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">New Status</label>
-                <select name="status"
+                <label for="operator_task_status" class="block text-sm font-medium text-gray-700 mb-2">New Status</label>
+                <select id="operator_task_status" name="status"
                     class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none">
                     <option value="accepted" {{ $booking->status === 'accepted' ? 'selected' : '' }}>Accepted</option>
                     <option value="in_progress" {{ $booking->status === 'in_progress' ? 'selected' : '' }}>In Progress</option>
@@ -68,8 +69,8 @@
                 </select>
             </div>
             <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">Remarks (Optional)</label>
-                <textarea name="operator_remarks" rows="3"
+                <label for="operator_task_remarks" class="block text-sm font-medium text-gray-700 mb-2">Remarks (Optional)</label>
+                <textarea id="operator_task_remarks" name="operator_remarks" rows="3"
                     class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none">{{ old('operator_remarks') }}</textarea>
             </div>
             <button type="submit"
@@ -108,9 +109,10 @@
             <h3 class="text-lg font-bold text-gray-900 mb-4">Upload Completion Proof</h3>
             <form method="POST" action="{{ route('operator.tasks.proof', $booking) }}" enctype="multipart/form-data">
                 @csrf
+                @method('PATCH')
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">Upload Final Slip / Result PDF</label>
-                    <input type="file" name="proof_image" accept=".jpg,.jpeg,.png,.pdf" required
+                    <label for="operator_task_proof" class="block text-sm font-medium text-gray-700 mb-2">Upload Final Slip / Result PDF</label>
+                    <input id="operator_task_proof" type="file" name="proof_image" accept=".jpg,.jpeg,.png,.pdf" required
                         class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none">
                 </div>
                 <p class="text-xs text-gray-500">Once uploaded, admin will review and mark as completed.</p>

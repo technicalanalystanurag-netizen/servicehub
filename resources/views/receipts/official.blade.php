@@ -377,15 +377,23 @@
 
         <div class="receipt-title">Official Receipt & Acknowledgment</div>
 
-        @if (isset($preview) && $preview)
-            <div style="text-align: center; margin-bottom: 20px;">
-                <img src="https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=PREVIEW%20MODE" alt="QR Code" class="qr-code">
-            </div>
-        @else
-            <div style="text-align: center; margin-bottom: 20px;">
-                <img src="https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=https%3A%2F%2Fdigitalcafe.test%2Ftrack%3Fcode%3D{{ $booking->tracking_code }}" alt="Track Order QR Code" class="qr-code">
-            </div>
-        @endif
+        {{-- The QR is generated locally: a remote QR service (api.qrserver.com)
+             made every receipt generation a network-dependent request, which
+             stalled payment confirmation for minutes whenever the third-party
+             endpoint was slow or unreachable. SVG output keeps the generator
+             pure-PHP (the PNG backend requires ext-imagick, which is not
+             guaranteed on every host), and DomPDF renders SVG natively. --}}
+        @php
+            $qrPayload = (isset($preview) && $preview)
+                ? 'PREVIEW MODE'
+                : route('orders.track', ['code' => $booking->tracking_code]);
+            $qrDataUri = 'data:image/svg+xml;base64,'.base64_encode(
+                \SimpleSoftwareIO\QrCode\Facades\QrCode::size(160)->generate($qrPayload)
+            );
+        @endphp
+        <div style="text-align: center; margin-bottom: 20px;">
+            <img src="{{ $qrDataUri }}" alt="Track Order QR Code" class="qr-code">
+        </div>
 
         <!-- Primary Info Grid -->
         <div class="info-grid">
@@ -429,8 +437,8 @@
             </div>
 
             <div class="info-box">
-                <div class="info-label">Service Fee</div>
-                <div class="info-value mono">{{ $booking->total_amount !== null ? '₹'.number_format((float) $booking->total_amount, 2) : 'Pending confirmation' }}</div>
+                <div class="info-label">Total Collected</div>
+                <div class="info-value mono">{{ $breakdown['available'] ? $breakdown['currency'].number_format((float) $breakdown['total'], 2) : 'Unavailable' }}</div>
             </div>
 
             @if ($booking->currentOperator)
@@ -451,38 +459,87 @@
         <table class="service-table">
             <thead>
                 <tr>
-                    <th style="width: 40%;">Service</th>
-                    <th style="width: 20%;">Category</th>
-                    <th class="text-center" style="width: 15%;">Fee</th>
-                    <th class="text-center" style="width: 15%;">Govt. Fee</th>
-                    <th class="text-center" style="width: 15%;">Total</th>
+                    <th style="width: 34%;">Service</th>
+                    <th style="width: 18%;">Category</th>
+                    <th class="text-center" style="width: 18%;">Digital Cafe Service Charge</th>
+                    <th class="text-center" style="width: 15%;">Government Fee</th>
+                    <th class="text-center" style="width: 15%;">Total Collected</th>
                 </tr>
             </thead>
             <tbody>
                 <tr>
                     <td>{{ $booking->service->name ?? 'Custom Digital Task' }}</td>
                     <td>{{ $booking->service->category->name ?? 'General' }}</td>
-                    <td class="text-center">{{ $booking->total_amount !== null ? '₹'.number_format((float) $booking->total_amount, 2) : 'Pending confirmation' }}</td>
-                    <td class="text-center">As per Govt.</td>
-                    <td class="text-center">{{ $booking->total_amount !== null ? '₹'.number_format((float) $booking->total_amount, 2) : 'Pending confirmation' }}<br><small style="color:#6b7280;">(Digital Cafe Online desk fee)</small></td>
+                    <td class="text-center">{{ $breakdown['available'] ? $breakdown['currency'].number_format((float) $breakdown['cafe_service_charge'], 2) : 'Unavailable' }}</td>
+                    <td class="text-center">{{ $breakdown['available'] ? $breakdown['currency'].number_format((float) $breakdown['government_fee'], 2) : 'Unavailable' }}</td>
+                    <td class="text-center">{{ $breakdown['available'] ? $breakdown['currency'].number_format((float) $breakdown['total'], 2) : 'Unavailable' }}</td>
                 </tr>
             </tbody>
         </table>
 
-        <!-- Amount Summary -->
+        <!-- Payment Breakdown -->
+        <h3 class="section-title">Payment Breakdown</h3>
         <div class="amount-summary">
-            <div class="amount-row">
-                <span class="amount-label">Digital Cafe Online Desk Fee</span>
-                <span class="amount-value">{{ $booking->total_amount !== null ? '₹'.number_format((float) $booking->total_amount, 2) : 'Pending confirmation' }}</span>
-            </div>
-            <div class="amount-row">
-                <span class="amount-label">Official Government Fee</span>
-                <span class="amount-value">Paid directly to government portal</span>
-            </div>
-            <div class="amount-row">
-                <span class="amount-label">Total Paid to Digital Cafe Online</span>
-                <span class="amount-value total">{{ $booking->total_amount !== null ? '₹'.number_format((float) $booking->total_amount, 2) : 'Pending confirmation' }}</span>
-            </div>
+            @if ($breakdown['available'])
+                <div class="amount-row">
+                    <span class="amount-label">Government Fee <small style="color:#166534;">(included in the total collected)</small></span>
+                    <span class="amount-value">{{ $breakdown['currency'].number_format((float) $breakdown['government_fee'], 2) }}</span>
+                </div>
+                <div class="amount-row">
+                    <span class="amount-label">Digital Cafe Service Charge</span>
+                    <span class="amount-value">{{ $breakdown['currency'].number_format((float) $breakdown['cafe_service_charge'], 2) }}</span>
+                </div>
+                <div class="amount-row">
+                    <span class="amount-label">Additional Charges</span>
+                    <span class="amount-value">{{ $breakdown['currency'].number_format((float) $breakdown['additional_charges'], 2) }}</span>
+                </div>
+                <div class="amount-row">
+                    <span class="amount-label">Tax</span>
+                    <span class="amount-value">{{ $breakdown['currency'].number_format((float) $breakdown['tax_amount'], 2) }}</span>
+                </div>
+                <div class="amount-row">
+                    <span class="amount-label">Discount</span>
+                    <span class="amount-value">{{ $breakdown['currency'].number_format((float) $breakdown['discount_amount'], 2) }}</span>
+                </div>
+                <div class="amount-row">
+                    <span class="amount-label">Total Collected by Digital Cafe Online</span>
+                    <span class="amount-value total">{{ $breakdown['currency'].number_format((float) $breakdown['total'], 2) }}</span>
+                </div>
+                @if ($breakdown['reference_number'])
+                    <div class="amount-row">
+                        <span class="amount-label">Accepted Quotation</span>
+                        <span class="amount-value">{{ $breakdown['reference_number'] }}</span>
+                    </div>
+                @endif
+            @else
+                <div class="amount-row">
+                    <span class="amount-label">Government Fee</span>
+                    <span class="amount-value">Unavailable</span>
+                </div>
+                <div class="amount-row">
+                    <span class="amount-label">Digital Cafe Service Charge</span>
+                    <span class="amount-value">Unavailable</span>
+                </div>
+                <div class="amount-row">
+                    <span class="amount-label">Additional Charges</span>
+                    <span class="amount-value">Unavailable</span>
+                </div>
+                <div class="amount-row">
+                    <span class="amount-label">Tax</span>
+                    <span class="amount-value">Unavailable</span>
+                </div>
+                <div class="amount-row">
+                    <span class="amount-label">Discount</span>
+                    <span class="amount-value">Unavailable</span>
+                </div>
+                <div class="amount-row">
+                    <span class="amount-label">Total Collected by Digital Cafe Online</span>
+                    <span class="amount-value total">Unavailable</span>
+                </div>
+                <p style="margin-top: 12px; font-size: 8.5pt; color:#166534;">
+                    No accepted pricing snapshot is recorded for this booking, so every fee component is reported as unavailable.
+                </p>
+            @endif
         </div>
 
         <!-- Timeline -->
@@ -532,7 +589,7 @@
                 <div class="timeline-item completed">
                     <div class="timeline-time">{{ $completedAt ? $completedAt->format('d M Y, h:i A') : $booking->updated_at->format('d M Y, h:i A') }}</div>
                     <div class="timeline-title">Completed</div>
-                    <div class="timeline-desc">Your application has been successfully submitted. Official receipt delivered via WhatsApp.</div>
+                    <div class="timeline-desc">Your application has been successfully submitted. @if ($booking->whatsapp_notified) Official receipt delivered via WhatsApp. @endif</div>
                 </div>
             @else
                 <div class="timeline-item pending">
@@ -574,9 +631,13 @@
             </div>
 
             <p style="margin-top: 15px; font-size: 8pt; color: #9ca3af;">
-                This is an official receipt generated by Digital Cafe Online. 
+                This is an official receipt generated by Digital Cafe Online.
                 Digital Cafe Online is an independent service provider and not affiliated with any government agency.
-                Official government fees are paid directly to respective government portals.
+                @if ($breakdown['available'])
+                    The government fee shown in the breakdown is included in the total collected by Digital Cafe Online and is not Digital Cafe Online revenue.
+                @else
+                    No fee breakdown can be shown because no accepted pricing snapshot is recorded for this booking.
+                @endif
             </p>
 
             <p style="margin-top: 10px; font-size: 8pt; color: #9ca3af;">

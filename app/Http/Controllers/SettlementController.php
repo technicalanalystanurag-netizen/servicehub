@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\Booking;
 use App\Models\BusinessLedgerEntry;
 use App\Models\Operator;
+use App\Models\Refund;
 use App\Models\SettlementBatch;
 use App\Models\SettlementItem;
 use App\Services\AuditLogger;
+use App\Services\PricingCalculationService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -74,56 +76,115 @@ class SettlementController extends Controller
             $query->where('operator_id', $operator->id)
                 ->where('status', 'completed');
         })
-            ->where('payment_status', 'paid')
+            ->whereIn('payment_status', ['paid', 'partially_refunded'])
             ->where('status', 'completed')
+            ->whereDoesntHave('refunds', function ($query) {
+                $query->whereIn('status', [
+                    'requested',
+                    'under_review',
+                    'approved',
+                    'processing',
+                ]);
+            })
             ->whereDoesntHave('settlementItems') // not yet settled
-            ->with('quotation') // eager-load quotation to avoid N+1 queries
+            ->with('service') // eager-load the service to avoid N+1 queries
             ->get();
 
         if ($eligibleBookings->isEmpty()) {
             return back()->with('error', 'No eligible completed and paid bookings for this operator.');
         }
 
+        // Aggregate the completed refunds of every eligible booking in a single
+        // query instead of asking for each booking's refunds one by one.
+        $completedRefundTotals = Refund::whereIn('booking_id', $eligibleBookings->modelKeys())
+            ->whereIn('status', ['partially_refunded', 'refunded'])
+            ->groupBy('booking_id')
+            ->selectRaw('booking_id, SUM(refund_amount) AS total')
+            ->pluck('total', 'booking_id');
+
         $grossRevenue = 0.0;
         $operatorPayable = 0.0;
         $companyShare = 0.0;
         $taxLiability = 0.0;
         $items = [];
+        $skipped = [];
 
         foreach ($eligibleBookings as $booking) {
-            $quotation = $booking->quotation;
-            $cafeCharge = $quotation ? (float) $quotation->cafe_service_charge : (float) $booking->total_amount;
-            $tax = $quotation ? (float) $quotation->tax_amount : 0;
+            $snapshot = json_decode((string) $booking->quotation_snapshot, true);
+            $snapshot = is_array($snapshot) ? $snapshot : [];
 
-            // Commission configuration: admin-controlled percentage.
-            // Configurable via services.commission.operator_percent (env: COMMISSION_OPERATOR_PERCENT).
-            $commissionPercentage = (float) config('services.commission.operator_percent', 80.0);
-            if ($commissionPercentage < 0 || $commissionPercentage > 100) {
-                throw ValidationException::withMessages([
-                    'commission' => 'Commission percentage must be between 0 and 100.',
-                ]);
+            // Settlement money comes from the immutable accepted snapshot only.
+            // Live catalogue data is never re-priced here, and booking.total_amount
+            // is never used because it contains the government fee.
+            $pricing = $this->resolveSnapshotPricing($snapshot);
+            if ($pricing === null) {
+                $skipped[] = $this->skippedBooking($booking, $this->snapshotProblem($snapshot));
+
+                continue;
             }
-            $operatorEarning = round($cafeCharge * ($commissionPercentage / 100), 2);
-            $companyShareAmount = round($cafeCharge - $operatorEarning, 2);
 
-            $grossRevenue += $cafeCharge;
+            $completedRefundAmount = round((float) ($completedRefundTotals[$booking->id] ?? 0.00), 2);
+
+            // A refund is spread across the refundable cafe service charge and
+            // its tax. The government fee is never refundable and never revenue.
+            $allocation = $this->allocateRefund(
+                $pricing['cafe_service_charge'],
+                $pricing['tax_amount'],
+                $completedRefundAmount
+            );
+
+            $settleableCafeCharge = $allocation['cafe_remaining'];
+            $taxAfterRefund = $allocation['tax_remaining'];
+
+            if ($settleableCafeCharge <= 0) {
+                $skipped[] = $this->skippedBooking(
+                    $booking,
+                    $completedRefundAmount > 0
+                        ? 'fully refunded - no remaining service revenue to settle'
+                        : 'no remaining service revenue to settle'
+                );
+
+                continue;
+            }
+
+            $earning = app(PricingCalculationService::class)->calculateOperatorEarningForRule(
+                $settleableCafeCharge,
+                $pricing['operator_earning_rule'],
+                $pricing['operator_earning_value'],
+                $booking->service_id
+            );
+            $operatorEarning = (float) $earning['operator_earning'];
+            $companyShareAmount = (float) $earning['company_share'];
+
+            $grossRevenue += $settleableCafeCharge;
             $operatorPayable += $operatorEarning;
             $companyShare += $companyShareAmount;
-            $taxLiability += $tax;
+            $taxLiability += $taxAfterRefund;
 
             $items[] = [
                 'booking' => $booking,
-                'cafe_service_charge' => $cafeCharge,
+                'cafe_service_charge' => $settleableCafeCharge,
                 'operator_earning' => $operatorEarning,
                 'company_share' => $companyShareAmount,
-                'commission_basis' => 'percentage',
-                'commission_value' => $commissionPercentage,
+                'commission_basis' => $earning['rule'],
+                'commission_value' => $earning['value'],
             ];
         }
 
-        $netCollection = round($grossRevenue - $taxLiability, 2);
+        if ($items === []) {
+            return back()->with('error', $this->noEligibleBookingsMessage($skipped));
+        }
 
-        $settlement = DB::transaction(function () use ($operator, $validated, $grossRevenue, $operatorPayable, $companyShare, $taxLiability, $netCollection, $items): SettlementBatch {
+        $grossRevenue = round($grossRevenue, 2);
+        $operatorPayable = round($operatorPayable, 2);
+        $companyShare = round($companyShare, 2);
+        $taxLiability = round($taxLiability, 2);
+
+        // Gross service revenue already excludes government fees and tax, so tax
+        // is reported as a separate liability rather than subtracted twice.
+        $netCollection = round($grossRevenue, 2);
+
+        $settlement = DB::transaction(function () use ($operator, $validated, $grossRevenue, $operatorPayable, $companyShare, $taxLiability, $netCollection, $items, $skipped): SettlementBatch {
             $settlement = SettlementBatch::create([
                 'reference_number' => (new SettlementBatch)->generateReference(),
                 'operator_id' => $operator->id,
@@ -136,7 +197,7 @@ class SettlementController extends Controller
                 'gateway_fees' => 0.00,
                 'net_collection' => $netCollection,
                 'status' => SettlementBatch::STATUS_PENDING_REVIEW,
-                'notes' => $validated['notes'] ?? null,
+                'notes' => $this->settlementNotes($validated['notes'] ?? null, $skipped),
             ]);
 
             foreach ($items as $item) {
@@ -179,6 +240,7 @@ class SettlementController extends Controller
                     'operator_payable' => $operatorPayable,
                     'company_share' => $companyShare,
                     'item_count' => count($items),
+                    'skipped_booking_count' => count($skipped),
                     'admin' => auth()->user()?->name,
                 ]
             );
@@ -186,8 +248,186 @@ class SettlementController extends Controller
             return $settlement;
         });
 
-        return redirect()->route('admin.settlements.show', $settlement)
-            ->with('success', 'Settlement batch '.$settlement->reference_number.' created and pending approval.');
+        $message = 'Settlement batch '.$settlement->reference_number.' created and pending approval.';
+        if ($skipped !== []) {
+            $message .= ' '.count($skipped).' booking(s) were skipped and are listed in the batch notes.';
+        }
+
+        return redirect()->route('admin.settlements.show', $settlement)->with('success', $message);
+    }
+
+    /**
+     * Resolve the immutable financial terms of an accepted quotation snapshot.
+     *
+     * Returns null when the snapshot is missing or incomplete, because a
+     * settlement may never be priced from live catalogue data.
+     *
+     * @param  array<string, mixed>  $snapshot
+     * @return array{cafe_service_charge: float, tax_amount: float, operator_earning_rule: string, operator_earning_value: float}|null
+     */
+    protected function resolveSnapshotPricing(array $snapshot): ?array
+    {
+        if ($snapshot === []) {
+            return null;
+        }
+
+        foreach (['cafe_service_charge', 'tax_amount', 'operator_earning_rule', 'operator_earning_value'] as $key) {
+            if (! array_key_exists($key, $snapshot) || $snapshot[$key] === null) {
+                return null;
+            }
+        }
+
+        if (! is_numeric($snapshot['cafe_service_charge'])
+            || ! is_numeric($snapshot['tax_amount'])
+            || ! is_numeric($snapshot['operator_earning_value'])) {
+            return null;
+        }
+
+        $rule = (string) $snapshot['operator_earning_rule'];
+        if (! in_array($rule, ['fixed_amount', 'percentage_of_cafe_charge', 'custom'], true)) {
+            return null;
+        }
+
+        return [
+            'cafe_service_charge' => round((float) $snapshot['cafe_service_charge'], 2),
+            'tax_amount' => round((float) $snapshot['tax_amount'], 2),
+            'operator_earning_rule' => $rule,
+            'operator_earning_value' => round((float) $snapshot['operator_earning_value'], 2),
+        ];
+    }
+
+    /**
+     * Explain why an accepted snapshot could not be used to price a settlement.
+     *
+     * @param  array<string, mixed>  $snapshot
+     */
+    protected function snapshotProblem(array $snapshot): string
+    {
+        if ($snapshot === []) {
+            return 'no accepted pricing snapshot';
+        }
+
+        $labels = [
+            'cafe_service_charge' => 'cafe service charge',
+            'tax_amount' => 'tax amount',
+            'operator_earning_rule' => 'operator earning rule',
+            'operator_earning_value' => 'operator earning value',
+        ];
+
+        $missing = [];
+        foreach ($labels as $key => $label) {
+            if (! array_key_exists($key, $snapshot) || $snapshot[$key] === null) {
+                $missing[] = $label;
+            }
+        }
+
+        if ($missing !== []) {
+            return 'accepted pricing snapshot is incomplete (missing '.implode(', ', $missing).')';
+        }
+
+        return 'accepted pricing snapshot is invalid';
+    }
+
+    /**
+     * Allocate a completed refund across the refundable cafe service charge and
+     * its tax, pro-rata.
+     *
+     * The government fee is never refundable and never revenue, so it is not
+     * part of the allocation basis.
+     *
+     * Rounding rule (single, documented): the cafe share of the refund is
+     * rounded to two decimals and the tax share receives the remainder. The two
+     * shares therefore always add back up to exactly the refund, and the
+     * remaining cafe + tax basis always equals the original basis minus the
+     * refund - no paisa is created or lost.
+     *
+     * @return array{cafe_refund: float, tax_refund: float, cafe_remaining: float, tax_remaining: float}
+     */
+    protected function allocateRefund(float $cafeCharge, float $tax, float $refund): array
+    {
+        $cafeCharge = max(0.00, round($cafeCharge, 2));
+        $tax = max(0.00, round($tax, 2));
+        $basis = round($cafeCharge + $tax, 2);
+        $refund = max(0.00, min(round($refund, 2), $basis));
+
+        if ($basis <= 0.0 || $refund <= 0.0) {
+            return [
+                'cafe_refund' => 0.00,
+                'tax_refund' => 0.00,
+                'cafe_remaining' => $cafeCharge,
+                'tax_remaining' => $tax,
+            ];
+        }
+
+        $cafeRefund = round($refund * ($cafeCharge / $basis), 2);
+        $taxRefund = round($refund - $cafeRefund, 2);
+
+        return [
+            'cafe_refund' => $cafeRefund,
+            'tax_refund' => $taxRefund,
+            'cafe_remaining' => round($cafeCharge - $cafeRefund, 2),
+            'tax_remaining' => round($tax - $taxRefund, 2),
+        ];
+    }
+
+    /**
+     * @return array{tracking_code: string, booking_id: int, reason: string}
+     */
+    protected function skippedBooking(Booking $booking, string $reason): array
+    {
+        return [
+            'tracking_code' => (string) $booking->tracking_code,
+            'booking_id' => (int) $booking->id,
+            'reason' => $reason,
+        ];
+    }
+
+    /**
+     * @param  array<int, array{tracking_code: string, booking_id: int, reason: string}>  $skipped
+     */
+    protected function noEligibleBookingsMessage(array $skipped): string
+    {
+        $message = 'No eligible completed and paid bookings for this operator.';
+
+        if ($skipped !== []) {
+            $message .= ' Skipped '.count($skipped).' booking(s): '.$this->skipSummary($skipped);
+        }
+
+        return $message;
+    }
+
+    /**
+     * @param  array<int, array{tracking_code: string, booking_id: int, reason: string}>  $skipped
+     */
+    protected function skipSummary(array $skipped): string
+    {
+        return implode('; ', array_map(
+            fn (array $skip): string => $skip['tracking_code'].' - '.$skip['reason'],
+            $skipped
+        ));
+    }
+
+    /**
+     * Keep every skipped booking visible to the operator on the batch page.
+     *
+     * @param  array<int, array{tracking_code: string, booking_id: int, reason: string}>  $skipped
+     */
+    protected function settlementNotes(?string $notes, array $skipped): ?string
+    {
+        if ($skipped === []) {
+            return $notes;
+        }
+
+        $lines = array_map(
+            fn (array $skip): string => '- '.$skip['tracking_code'].' (booking #'.$skip['booking_id'].'): '.$skip['reason'],
+            $skipped
+        );
+
+        $skipBlock = 'Skipped bookings ('.count($skipped).'):'."\n".implode("\n", $lines);
+
+        $combined = implode("\n\n", array_filter([(string) $notes, $skipBlock]));
+
+        return $combined === '' ? null : $combined;
     }
 
     /**

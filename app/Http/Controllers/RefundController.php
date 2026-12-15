@@ -141,14 +141,86 @@ class RefundController extends Controller
 
         try {
             $refund = $this->refundService->processRefund($refund->id, auth()->id());
+            $details = $this->refundService->getRefundDetails($refund->id);
+
+            if (in_array($refund->status, ['refunded', 'partially_refunded'], true)) {
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Refund processed successfully',
+                    'refund' => $details,
+                ]);
+            }
+
+            if ($refund->status === 'processing') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Refund processing is pending gateway confirmation',
+                    'refund' => $details,
+                ], 202);
+            }
+
+            if ($refund->status === 'failed') {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'Refund processing failed',
+                    'refund' => $details,
+                ], 409);
+            }
 
             return response()->json([
-                'success' => true,
-                'message' => 'Refund processed successfully',
-                'refund' => $this->refundService->getRefundDetails($refund->id),
-            ]);
+                'success' => false,
+                'error' => 'Refund could not be completed',
+                'refund' => $details,
+            ], 409);
         } catch (\Exception $e) {
-            return response()->json(['error' => $e->getMessage()], 409);
+            return response()->json(['success' => false, 'error' => $e->getMessage()], 409);
+        }
+    }
+
+    /**
+     * Admin reconciles a processing refund with authoritative gateway status.
+     */
+    public function reconcile(Request $request, Refund $refund): JsonResponse
+    {
+        if (! auth()->user()?->isAdmin()) {
+            return response()->json(['error' => 'Unauthorized'], 403);
+        }
+
+        try {
+            $refund = $this->refundService->reconcileProcessingRefund($refund->id, auth()->id());
+            $details = $this->refundService->getRefundDetails($refund->id);
+
+            if (in_array($refund->status, ['refunded', 'partially_refunded'], true)) {
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Refund reconciled with gateway status',
+                    'refund' => $details,
+                ]);
+            }
+
+            if ($refund->status === 'processing') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Refund is still pending gateway confirmation',
+                    'refund' => $details,
+                ], 202);
+            }
+
+            if ($refund->status === 'failed') {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'Refund processing failed',
+                    'refund' => $details,
+                ], 409);
+            }
+
+            return response()->json([
+                'success' => false,
+                'error' => 'Refund could not be reconciled',
+                'refund' => $details,
+            ], 409);
+        } catch (\Exception $e) {
+            return response()->json(['success' => false, 'error' => $e->getMessage()], 409);
         }
     }
 

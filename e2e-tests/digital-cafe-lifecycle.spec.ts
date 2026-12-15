@@ -69,8 +69,13 @@ test.describe('Digital Cafe full lifecycle (QA runtime)', () => {
     settlementPage,
   }) => {
     // The suite performs roughly 45 HTTP round-trips against a cold PHP
-    // development server, so it needs more than the default budget.
-    test.setTimeout(240_000);
+    // development server, and a single page load costs several seconds when
+    // the machine is busy. Measured on this workstation: 174 s when it is
+    // idle and 240 s while another build runs in parallel, which expired the
+    // budget three seconds after the final request had already succeeded.
+    // The budget therefore covers the contended case instead of failing on
+    // the last assertion.
+    test.setTimeout(420_000);
 
     const password = qaPassword || requiredQaPassword();
     const admin = { email: 'qa.admin@example.test', password };
@@ -133,6 +138,7 @@ test.describe('Digital Cafe full lifecycle (QA runtime)', () => {
     // of them is left as readable bytes.
     expect(paidState.encryptedDocuments).toBe(3);
     expect(paidState.plaintextDocuments).toBe(0);
+    expect(paidState.otherDiskDocuments).toBe(0);
     expect(paidState.documentCount).toBe(3);
 
     // --- Step 4: operator processes the task and uploads proof ------------
@@ -159,9 +165,16 @@ test.describe('Digital Cafe full lifecycle (QA runtime)', () => {
     const completedState = readQaBookingState(fixture.trackingCode);
     expect(completedState.status).toBe('completed');
     expect(completedState.paymentStatus).toBe('paid');
-    expect(completedState.encryptedDocuments).toBe(3);
+    // The operator proof is encrypted at rest as a booking document of its
+    // own, so completing the task adds exactly one encrypted document to the
+    // three the paid state already had. Nothing is left readable on a disk
+    // that is not the encrypted document disk.
+    expect(completedState.encryptedDocuments).toBe(paidState.encryptedDocuments + 1);
+    expect(completedState.encryptedDocuments).toBe(4);
     expect(completedState.plaintextDocuments).toBe(0);
-    expect(completedState.documentCount).toBe(3);
+    expect(completedState.otherDiskDocuments).toBe(0);
+    expect(completedState.documentCount).toBe(paidState.documentCount + 1);
+    expect(completedState.documentCount).toBe(4);
 
     // --- Step 6: settlement calculate → approve → process → reverse -------
     // The settlement endpoint sweeps in every eligible booking of the

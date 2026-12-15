@@ -5,10 +5,17 @@ test('home page shows QA mode and local-only support information @smoke', async 
 
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
   await expect(page.getByText('QA TEST MODE')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Open QA support information' })).toHaveAttribute('href', '/contact');
+
+  const supportLink = page.getByRole('link', { name: 'Open QA support information' });
+  const href = await supportLink.getAttribute('href');
+  expect(href).not.toBeNull();
+  const supportUrl = new URL(href!, page.url());
+  expect(supportUrl.origin).toBe(new URL(page.url()).origin);
+  expect(supportUrl.pathname).toBe('/contact');
   await expect(page.locator('a[href^="https://wa.me"], a[href^="tel:"]')).toHaveCount(0);
 
-  await page.getByRole('link', { name: 'Open QA support information' }).click();
+  await supportLink.click();
+  await expect(page).toHaveURL(/\/contact$/);
   await expect(page.getByRole('heading', { name: 'Contact channels are disabled in QA' })).toBeVisible();
   await expect(page.getByRole('link', { name: /WhatsApp|Call Desk/ })).toHaveCount(0);
 });

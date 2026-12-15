@@ -10,8 +10,12 @@ export class TrackPage extends BasePage {
   constructor(page: Page) {
     super(page);
     this.statusHeading = page.getByRole('heading', { name: 'Application Status' });
-    this.searchInput = page.getByLabel('Tracking code');
-    this.searchButton = page.getByRole('button', { name: /track/i }).first();
+    // The shared app layout renders a second "Tracking code" field inside the
+    // header tracking modal, so both controls are scoped to the page's own
+    // track form to keep strict-mode locators unique.
+    const trackForm = page.locator('form:has(#trackCode)');
+    this.searchInput = trackForm.locator('#trackCode');
+    this.searchButton = trackForm.getByRole('button', { name: /track/i });
   }
 
   /** The tracking code is embedded in the page URL after a submission. */

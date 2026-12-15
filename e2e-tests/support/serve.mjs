@@ -1,7 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+
+import { removeArtifacts } from './disposable-runtime.mjs';
 
 const database = process.env.DB_DATABASE
   ? (isAbsolute(process.env.DB_DATABASE) ? resolve(process.env.DB_DATABASE) : resolve(process.env.DB_DATABASE))
@@ -15,6 +17,10 @@ const expectedPersistentStorage = resolve('storage/qa');
 const temporaryDatabasePrefix = `${resolve(tmpdir())}${sep}servicehub-e2e-`;
 const storageBase = `${resolve('storage')}${sep}`;
 const disposableStorageName = /^qa-e2e-[a-f0-9-]{36}$/i;
+const HEARTBEAT_POLL_MS = 2_000;
+const HEARTBEAT_STALE_MS = 10_000;
+/** The runner's liveness file; see the heartbeat watchdog below. */
+const heartbeatFile = process.env.E2E_HEARTBEAT_FILE ?? '';
 
 if (process.env.APP_ENV !== 'qa' || process.env.DB_CONNECTION !== 'sqlite' || !database || !process.env.APP_KEY) {
   throw new Error('The E2E server requires an explicitly configured isolated QA runtime.');
@@ -70,6 +76,8 @@ const environment = {
   MAIL_HOST: '',
   MAIL_USERNAME: '',
   MAIL_PASSWORD: '',
+  MAILTRAP_USERNAME: '',
+  MAILTRAP_PASSWORD: '',
   ADMIN_NOTIFICATION_EMAIL: 'qa.admin@example.test',
   BOOKING_NOTIFICATION_EMAIL: 'qa.admin@example.test',
   ADMIN_EMAIL_NOTIFICATIONS_ENABLED: 'false',
@@ -87,59 +95,201 @@ const environment = {
   QUEUE_CONNECTION: 'database',
   SESSION_DRIVER: 'database',
   CACHE_STORE: 'database',
+  // The disposable runtime is self-contained: it never depends on a running
+  // Meilisearch instance, so the desk search always resolves against the
+  // temporary SQLite database instead of an external index.
+  SCOUT_DRIVER: 'collection',
+  // Laravel's own log output is routed to stderr so the harness captures
+  // server-side warnings and errors (a Blade view that fails to render, a
+  // failed notification, a database error) next to the HTTP access log
+  // instead of hiding them in the disposable storage root that is deleted
+  // at the end of the run.
+  LOG_CHANNEL: 'stderr',
+  LOG_LEVEL: process.env.LOG_LEVEL ?? 'info',
 };
 
+/**
+ * Removes every disposable artifact independently.
+ *
+ * A locked SQLite database must not prevent the disposable storage root from
+ * being removed. The runner performs the same all-target cleanup after it
+ * stops the server and is the authoritative final retry.
+ */
 function cleanup() {
+  const artifacts = [];
+
   if (cleanupDatabase && database.startsWith(temporaryDatabasePrefix)) {
-    rmSync(database, { force: true });
+    artifacts.push({ path: database, options: { force: true } });
   }
   if (cleanupStorage && disposableStorageName.test(basename(storageRoot)) && storageRoot.startsWith(storageBase)) {
-    rmSync(storageRoot, { recursive: true, force: true });
+    artifacts.push({ path: storageRoot, options: { recursive: true, force: true } });
+  }
+
+  try {
+    removeArtifacts(artifacts);
+  } catch (error) {
+    // The runner owns the authoritative cleanup and retries on Windows locks,
+    // so a failure here must never crash the server wrapper.
+    console.error('[serve] Could not remove every disposable QA artifact; the runner will retry.');
+    console.error(error);
   }
 }
 
+/**
+ * Runs a PHP command and resolves when it succeeds.
+ *
+ * The command is spawned asynchronously on purpose: a synchronous call would
+ * block the event loop, and with it the heartbeat watchdog, for the whole
+ * migrate/seed phase - exactly the window in which a force-killed runner
+ * would otherwise leave an orphaned server behind.
+ */
 function runPhp(args) {
-  const result = spawnSync('php', args, { env: environment, stdio: 'inherit' });
-  if (result.error) {
-    cleanup();
-    throw result.error;
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn('php', args, { env: environment, stdio: 'inherit' });
+    activePhp = child;
+
+    child.on('error', (error) => {
+      activePhp = null;
+      cleanup();
+      rejectPromise(error);
+    });
+
+    child.on('exit', (code) => {
+      activePhp = null;
+      // A shutdown that intentionally killed this command is not a boot
+      // failure, so it must not be reported as one.
+      if (code === 0 || stopping) {
+        resolvePromise();
+        return;
+      }
+      cleanup();
+      const failure = new Error(`php ${args.join(' ')} exited with code ${code ?? 'unknown'}`);
+      failure.exitCode = code ?? 1;
+      rejectPromise(failure);
+    });
+  });
+}
+
+/** The PHP process that is currently running (migrate, seed or the server). */
+let activePhp = null;
+/** The long-running `php artisan serve` process, once the boot succeeded. */
+let server = null;
+let stopping = false;
+
+startHeartbeatWatchdog();
+
+let bootError = null;
+try {
+  await runPhp(['artisan', 'migrate', '--force']);
+  await runPhp(['artisan', 'qa:seed']);
+} catch (error) {
+  bootError = error;
+  console.error(error);
+  process.exitCode = error?.exitCode ?? 1;
+}
+
+if (bootError === null && !stopping) {
+  const port = process.env.E2E_SERVER_PORT ?? '8021';
+  server = spawn('php', ['artisan', 'serve', '--host=127.0.0.1', `--port=${port}`], {
+    env: environment,
+    stdio: 'inherit',
+  });
+}
+
+/**
+ * Terminates a PHP process together with everything it spawned.
+ *
+ * On Windows a plain kill only reaches the direct child, so the whole tree is
+ * taken down with taskkill.
+ */
+function stopPhpProcess(child, signal = 'SIGTERM') {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    return;
   }
-  if (result.status !== 0) {
-    cleanup();
-    process.exit(result.status ?? 1);
+
+  try {
+    child.kill(signal);
+  } catch {
+    // The process is already gone.
   }
 }
 
-runPhp(['artisan', 'migrate', '--force']);
-runPhp(['artisan', 'qa:seed']);
+/**
+ * Stops the QA runtime and removes the disposable artifacts.
+ *
+ * Safe to call more than once: the first caller wins and every later call
+ * returns immediately.
+ */
+function shutdown(reason) {
+  if (stopping) return;
+  stopping = true;
+  console.error(`[serve] ${reason}`);
 
-const port = process.env.E2E_SERVER_PORT ?? '8021';
-const server = spawn('php', ['artisan', 'serve', '--host=127.0.0.1', `--port=${port}`], {
-  env: environment,
-  stdio: 'inherit',
-});
-
-let stopping = false;
-server.on('error', (error) => {
-  cleanup();
-  console.error(error);
-  process.exitCode = 1;
-});
-
-server.on('exit', (code) => {
-  cleanup();
-  if (!stopping) {
-    process.exitCode = code ?? 1;
+  // In the watchdog case the runner is already gone, so its heartbeat file
+  // belongs to this process.
+  try {
+    rmSync(heartbeatFile, { force: true });
+  } catch {
+    // A locked heartbeat file must not stop the shutdown.
   }
-});
 
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
-    stopping = true;
-    if (server.exitCode !== null || server.signalCode !== null) {
-      cleanup();
-      return;
-    }
-    server.kill(signal);
+  stopPhpProcess(activePhp);
+  stopPhpProcess(server);
+  cleanup();
+}
+
+if (server) {
+  server.on('error', (error) => {
+    cleanup();
+    console.error(error);
+    process.exitCode = 1;
   });
+
+  server.on('exit', (code) => {
+    cleanup();
+    if (!stopping) {
+      process.exitCode = code ?? 1;
+    }
+  });
+}
+
+// SIGHUP and SIGBREAK matter on Windows: terminating a console process makes
+// the operating system notify the other processes attached to the same
+// console, and an unhandled SIGHUP would kill this wrapper without running
+// any cleanup at all.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) {
+  process.on(signal, () => {
+    shutdown(`Received ${signal}; stopping the disposable QA server.`);
+  });
+}
+
+/**
+ * Watches the runner's heartbeat and shuts the server down once it goes
+ * stale. The runner removes the heartbeat file when it cleans up and stops
+ * touching it when it dies, so either case ends with no orphaned QA server
+ * holding the disposable SQLite file open.
+ */
+function startHeartbeatWatchdog() {
+  if (!heartbeatFile) return;
+
+  let heartbeatSeen = false;
+  const timer = setInterval(() => {
+    let staleFor = Number.POSITIVE_INFINITY;
+    try {
+      staleFor = Date.now() - statSync(heartbeatFile).mtimeMs;
+      heartbeatSeen = true;
+    } catch {
+      // The heartbeat file is gone. That only means "the runner is gone" when
+      // it was there before.
+      if (!heartbeatSeen) return;
+    }
+
+    if (staleFor < HEARTBEAT_STALE_MS) return;
+
+    shutdown('The runner stopped updating its heartbeat; stopping the disposable QA server.');
+  }, HEARTBEAT_POLL_MS);
+  timer.unref();
 }

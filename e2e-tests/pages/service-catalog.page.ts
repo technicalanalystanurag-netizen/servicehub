@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { BasePage } from './base.page';
 
 export class ServiceCatalogPage extends BasePage {
@@ -11,19 +11,18 @@ export class ServiceCatalogPage extends BasePage {
     super(page);
     this.catalog = page.locator('#servicesCatalog');
     this.howItWorks = page.locator('#howItWorksSection');
-    this.applyLinks = page.locator('a', { hasText: /View service/i });
+    // Catalog cards render one of several CTA labels depending on the pricing
+    // mode ("Request Service", "Request a Quote", "Ask about Availability"),
+    // so select the request link by its route shape instead of its copy.
+    this.applyLinks = page.locator('#servicesCatalog a[href*="/apply"]');
   }
 
   async openFirstService(): Promise<void> {
     await this.page.waitForURL(/\/services$/);
     await this.page.waitForLoadState('domcontentloaded');
-    const count = await this.applyLinks.count();
-    if (count === 0) {
-      // Fallback: click first service card link
-      await this.page.locator('article a').first().click();
-    } else {
-      await this.applyLinks.first().click();
-    }
+    const applyLink = this.applyLinks.first();
+    await expect(applyLink).toBeVisible();
+    await applyLink.click();
     await this.page.waitForURL(/\/services\/[^/]+\/apply/);
   }
 }

@@ -10,6 +10,8 @@ if (!['127.0.0.1', 'localhost', '::1'].includes(parsedBaseURL.hostname)) {
 
 export default defineConfig({
   testDir: './e2e-tests',
+  testMatch: '**/*.spec.ts',
+  globalSetup: './e2e-tests/support/global-setup.ts',
   fullyParallel: true,
   timeout: 90_000,
   expect: { timeout: 10_000 },

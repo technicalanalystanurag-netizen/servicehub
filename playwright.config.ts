@@ -4,6 +4,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 
+import {
+  DEFAULT_QA_LIFECYCLE_TRACKING_CODE,
+  requireQaLifecycleTrackingCode,
+} from './e2e-tests/support/fixture-pin.mjs';
+
 const isCI = !!process.env.CI;
 const serverPort = process.env.E2E_SERVER_PORT ?? '8021';
 const baseURL = process.env.E2E_BASE_URL ?? `http://127.0.0.1:${serverPort}`;
@@ -31,6 +36,10 @@ const appKey = cleanupE2eDatabase
   : existsSync(appKeyPath) ? readFileSync(appKeyPath, 'utf8').trim() : '';
 const demoPassword = process.env.QA_DEMO_PASSWORD
   ?? (cleanupE2eDatabase ? randomBytes(24).toString('base64url') : existsSync(demoPasswordPath) ? readFileSync(demoPasswordPath, 'utf8').trim() : '');
+const runToken = randomUUID();
+const lifecycleTrackingCode = requireQaLifecycleTrackingCode(
+  process.env.E2E_QA_TRACKING_CODE ?? DEFAULT_QA_LIFECYCLE_TRACKING_CODE,
+);
 
 if (!appKey || demoPassword.length < 12) {
   throw new Error('Persistent QA runs require storage/qa/app.key and demo-password.txt from qa/setup.ps1.');
@@ -38,6 +47,9 @@ if (!appKey || demoPassword.length < 12) {
 
 process.env.APP_ENV = 'qa';
 process.env.APP_KEY = appKey;
+process.env.E2E_BASE_URL = baseURL;
+process.env.E2E_RUN_TOKEN = runToken;
+process.env.E2E_QA_TRACKING_CODE = lifecycleTrackingCode;
 process.env.APP_DEBUG = 'false';
 process.env.APP_URL = baseURL;
 process.env.DB_CONNECTION = 'sqlite';
@@ -66,6 +78,8 @@ const isolatedEnvironment = {
   DB_PASSWORD: '',
   QA_STORAGE_ROOT: qaStorageRoot,
   QA_DEMO_PASSWORD: demoPassword,
+  E2E_RUN_TOKEN: runToken,
+  E2E_QA_TRACKING_CODE: lifecycleTrackingCode,
   E2E_CLEANUP_DATABASE: process.env.E2E_CLEANUP_DATABASE,
   E2E_CLEANUP_STORAGE: process.env.E2E_CLEANUP_STORAGE,
   E2E_DATABASE_FOR_CLEANUP: e2eDatabase,
@@ -106,6 +120,8 @@ const isolatedEnvironment = {
 
 export default defineConfig({
   testDir: './e2e-tests',
+  testMatch: '**/*.spec.ts',
+  globalSetup: './e2e-tests/support/global-setup.ts',
   globalTeardown: './e2e-tests/support/global-teardown.ts',
   fullyParallel: true,
   timeout: 90_000,
@@ -128,7 +144,7 @@ export default defineConfig({
   webServer: {
     command: 'node e2e-tests/support/serve.mjs',
     url: baseURL,
-    reuseExistingServer: true,
+    reuseExistingServer: false,
     timeout: 180_000,
     env: isolatedEnvironment,
   },

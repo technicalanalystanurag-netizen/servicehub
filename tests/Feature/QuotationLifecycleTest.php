@@ -37,6 +37,9 @@ class QuotationLifecycleTest extends TestCase
         $service = Service::factory()->create([
             'pricing_type' => 'manual_quote',
             'request_mode' => 'manual_quote',
+            // The quotation path rejects discounts on services that are not
+            // discount-eligible; this fixture exercises the discounted path.
+            'discount_eligible' => true,
         ]);
 
         return Booking::factory()->create([

@@ -9,10 +9,13 @@ use App\Models\QuotationItem;
 use App\Models\Service;
 use App\Services\AuditLogger;
 use App\Services\BookingNotificationService;
+use App\Services\PricingCalculatorService;
+use App\Services\TaxCalculationService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class QuotationController extends Controller
 {
@@ -45,32 +48,28 @@ class QuotationController extends Controller
         ]);
 
         // Resolve the service for this quotation (from validated input or booking)
-        $serviceId = $validated['service_id'] ?? null;
-        $service = $serviceId ? Service::find($serviceId) : $booking->service;
+        $service = $this->resolveQuotationService($validated, $booking);
 
-        // Business rule: Government fee and tax must use officially verified values
-        // from the Service model. Reject mismatches instead of just noting them.
-        if ($service->hasVerifiedGovernmentFee() && abs((float) $validated['government_fee'] - (float) $service->government_fee) > self::FEE_COMPARISON_TOLERANCE) {
-            return back()->withErrors([
-                'government_fee' => 'Government fee (?'.number_format((float) $validated['government_fee'], 2).') does not match the verified value (?'.number_format((float) $service->government_fee, 2).') for this service.',
-            ])->withInput();
-        }
-        if ($service->hasVerifiedTaxAmount() && abs((float) ($validated['tax_amount'] ?? 0) - (float) $service->tax_amount) > self::FEE_COMPARISON_TOLERANCE) {
-            return back()->withErrors([
-                'tax_amount' => 'Tax (?'.number_format((float) ($validated['tax_amount'] ?? 0), 2).') does not match the verified value (?'.number_format((float) $service->tax_amount, 2).') for this service.',
-            ])->withInput();
-        }
+        // Pricing components are validated and calculated by one shared path so
+        // the quotation can never carry a price the catalogue path would reject.
+        $pricing = $this->resolveQuotationPricing($validated, $service, [
+            'government_fee' => (float) $validated['government_fee'],
+            'cafe_service_charge' => (float) $validated['cafe_service_charge'],
+            'additional_charges' => (float) ($validated['additional_charges'] ?? 0),
+            'tax_amount' => (float) ($validated['tax_amount'] ?? 0),
+            'discount_amount' => (float) ($validated['discount_amount'] ?? 0),
+        ]);
 
         // Government fee must never automatically become Digital Cafe revenue.
         // It is stored separately and marked is_revenue=false on the item line.
 
-        $govtFee = (float) $validated['government_fee'];
-        $cafeCharge = (float) $validated['cafe_service_charge'];
-        $additional = (float) ($validated['additional_charges'] ?? 0);
-        $tax = (float) ($validated['tax_amount'] ?? 0);
-        $discount = (float) ($validated['discount_amount'] ?? 0);
+        $govtFee = $pricing['government_fee'];
+        $cafeCharge = $pricing['cafe_service_charge'];
+        $additional = $pricing['additional_charges'];
+        $tax = $pricing['tax_amount'];
+        $discount = $pricing['discount_amount'];
 
-        $totalPayable = round($govtFee + $cafeCharge + $additional + $tax - $discount, 2);
+        $totalPayable = $pricing['total_payable'];
 
         // Determine next version for this booking
         $latestVersion = Quotation::where('booking_id', $booking->id)->max('version') ?? 0;
@@ -202,13 +201,25 @@ class QuotationController extends Controller
             'service_id' => ['nullable', 'exists:services,id'],
         ]);
 
-        $govtFee = (float) ($validated['government_fee'] ?? $quotation->government_fee);
-        $cafeCharge = (float) ($validated['cafe_service_charge'] ?? $quotation->cafe_service_charge);
-        $additional = (float) ($validated['additional_charges'] ?? $quotation->additional_charges);
-        $tax = (float) ($validated['tax_amount'] ?? $quotation->tax_amount);
-        $discount = (float) ($validated['discount_amount'] ?? $quotation->discount_amount);
+        $service = $this->resolveQuotationService($validated, null, $quotation);
 
-        $totalPayable = round($govtFee + $cafeCharge + $additional + $tax - $discount, 2);
+        // Same shared pricing path as store(): eligibility, verified fees and
+        // the canonical component calculation all apply to a revision.
+        $pricing = $this->resolveQuotationPricing($validated, $service, [
+            'government_fee' => (float) ($validated['government_fee'] ?? $quotation->government_fee),
+            'cafe_service_charge' => (float) ($validated['cafe_service_charge'] ?? $quotation->cafe_service_charge),
+            'additional_charges' => (float) ($validated['additional_charges'] ?? $quotation->additional_charges),
+            'tax_amount' => (float) ($validated['tax_amount'] ?? $quotation->tax_amount),
+            'discount_amount' => (float) ($validated['discount_amount'] ?? $quotation->discount_amount),
+        ]);
+
+        $govtFee = $pricing['government_fee'];
+        $cafeCharge = $pricing['cafe_service_charge'];
+        $additional = $pricing['additional_charges'];
+        $tax = $pricing['tax_amount'];
+        $discount = $pricing['discount_amount'];
+
+        $totalPayable = $pricing['total_payable'];
 
         $nextVersion = $quotation->version + 1;
 
@@ -389,6 +400,9 @@ class QuotationController extends Controller
 
             // Snapshot accepted values on booking for immutability
             $oldStatus = $booking->status;
+            $operatorEarning = $booking->service
+                ? $booking->service->calculateOperatorEarning((float) $quotation->cafe_service_charge)
+                : null;
 
             $booking->update([
                 'quotation_id' => $quotation->id,
@@ -402,6 +416,10 @@ class QuotationController extends Controller
                     'discount_amount' => $quotation->discount_amount,
                     'total_payable' => $quotation->total_payable,
                     'currency' => $quotation->currency,
+                    'operator_earning_rule' => $operatorEarning['rule'] ?? null,
+                    'operator_earning_value' => $operatorEarning['value'] ?? null,
+                    'operator_earning_amount' => $operatorEarning['operator_earning'] ?? null,
+                    'company_share' => $operatorEarning['company_share'] ?? null,
                     'accepted_at' => now()->toIso8601String(),
                 ]),
                 'status' => 'quotation_accepted',
@@ -523,6 +541,103 @@ class QuotationController extends Controller
         $this->notificationService->sendQuotationClarificationRequested($booking, $quotation, $validated['note']);
 
         return back()->with('success', 'Clarification request sent to admin.');
+    }
+
+    /**
+     * Resolve the service that carries the price of a quotation.
+     */
+    private function resolveQuotationService(
+        array $validated,
+        ?Booking $booking = null,
+        ?Quotation $quotation = null
+    ): Service {
+        $serviceId = $validated['service_id'] ?? $quotation?->service_id ?? $booking?->service_id;
+
+        if ($serviceId) {
+            $service = Service::find($serviceId);
+
+            if ($service) {
+                return $service;
+            }
+        }
+
+        // A quotation may not carry a service itself, but its booking always
+        // does, so the pricing rules can still be applied.
+        $service = $booking?->service
+            ?? $quotation?->service
+            ?? $quotation?->booking?->service;
+
+        if (! $service) {
+            throw ValidationException::withMessages([
+                'service_id' => 'A service is required before a quotation can be priced.',
+            ]);
+        }
+
+        return $service;
+    }
+
+    /**
+     * Validate the submitted pricing components and calculate them with the
+     * canonical pricing calculator.
+     *
+     * The quotation path is where an admin sets the price a customer pays, so
+     * every rule that protects that price is enforced here:
+     *   - a discount is only allowed on a discount-eligible service
+     *   - a fixed-price service keeps its approved catalogue charge
+     *   - government fee and tax must use the officially verified values
+     *
+     * @param  array<string, float>  $components
+     * @return array<string, float|string>
+     */
+    private function resolveQuotationPricing(array $validated, Service $service, array $components): array
+    {
+        $governmentFee = (float) $components['government_fee'];
+        $cafeServiceCharge = (float) $components['cafe_service_charge'];
+        $additionalCharges = (float) $components['additional_charges'];
+        $taxAmount = (float) $components['tax_amount'];
+        $discount = (float) $components['discount_amount'];
+
+        if ($discount > 0 && ! $service->allowsDiscount()) {
+            throw ValidationException::withMessages([
+                'discount_amount' => 'This service is not eligible for a discount.',
+            ]);
+        }
+
+        // A fixed-price service keeps its approved catalogue charge: the
+        // quotation path may not re-price a fixed catalogue service.
+        if ($service->isFixedPrice() && $service->hasApprovedCafeCharge()) {
+            $approvedCharge = (float) $service->cafe_service_charge;
+
+            if (abs($cafeServiceCharge - $approvedCharge) > self::FEE_COMPARISON_TOLERANCE) {
+                throw ValidationException::withMessages([
+                    'cafe_service_charge' => 'This is a fixed-price service. Its approved Digital Cafe charge (?'.number_format($approvedCharge, 2).') cannot be changed.',
+                ]);
+            }
+        }
+
+        // Business rule: Government fee and tax must use officially verified
+        // values from the Service model. Reject mismatches instead of just
+        // noting them.
+        if ($service->hasVerifiedGovernmentFee() && abs($governmentFee - (float) $service->government_fee) > self::FEE_COMPARISON_TOLERANCE) {
+            throw ValidationException::withMessages([
+                'government_fee' => 'Government fee (?'.number_format($governmentFee, 2).') does not match the verified value (?'.number_format((float) $service->government_fee, 2).') for this service.',
+            ]);
+        }
+
+        if ($service->hasVerifiedTaxAmount() && abs($taxAmount - (float) $service->tax_amount) > self::FEE_COMPARISON_TOLERANCE) {
+            throw ValidationException::withMessages([
+                'tax_amount' => 'Tax (?'.number_format($taxAmount, 2).') does not match the verified value (?'.number_format((float) $service->tax_amount, 2).') for this service.',
+            ]);
+        }
+
+        return app(PricingCalculatorService::class)->calculateComponents(
+            $governmentFee,
+            $cafeServiceCharge,
+            $additionalCharges,
+            $taxAmount,
+            $discount,
+            (string) ($service->tax_treatment_type ?? TaxCalculationService::TREATMENT_NOT_APPLICABLE)
+        );
     }
 
     private function recordBookingStatusHistory(

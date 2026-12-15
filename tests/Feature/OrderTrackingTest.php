@@ -46,7 +46,21 @@ class OrderTrackingTest extends TestCase
     #[Test]
     public function tracking_page_shows_service_details(): void
     {
-        $service = Service::factory()->create(['name' => 'PAN Card Service']);
+        // The catalogue price is authoritative, so the fixture is pinned to a
+        // verified ₹80.00 breakdown instead of the factory's random values.
+        $service = Service::factory()->create([
+            'name' => 'PAN Card Service',
+            'price' => 80.00,
+            'cafe_service_charge' => 80.00,
+            'cafe_charge_approved_at' => now(),
+            'government_fee' => 0,
+            'government_fee_source_url' => 'https://example.test/government-fee',
+            'government_fee_verified_at' => now(),
+            'tax_amount' => 0,
+            'tax_source_url' => 'https://example.test/tax',
+            'tax_verified_at' => now(),
+            'tax_treatment_type' => 'not_applicable',
+        ]);
         $booking = Booking::factory()->create([
             'tracking_code' => 'EFA-TEST123',
             'service_id' => $service->id,

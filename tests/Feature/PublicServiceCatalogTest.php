@@ -138,15 +138,25 @@ class PublicServiceCatalogTest extends TestCase
     public function service_application_page_shows_a_summary_and_associates_labels_with_fields(): void
     {
         $user = User::factory()->create();
-        $service = Service::factory()->create(['is_active' => true, 'name' => 'Aadhaar Form Assistance']);
+        $service = Service::factory()->create([
+            'is_active' => true,
+            'name' => 'Aadhaar Form Assistance',
+            'document_checklist' => "1. Aadhaar Card (Front & Back)\n2. Passport Size Photo",
+        ]);
 
         $response = $this->actingAs($user)->get(route('services.apply', $service));
 
         $response->assertOk();
         $response->assertSee('Digital Cafe service charge');
-        $response->assertSee('What happens next?');
+        $response->assertSee('id="application-steps-title"', false);
         $response->assertSee('for="customer-name"', false);
-        $response->assertSee('for="document-aadhaar"', false);
+        // The upload slots follow the service's published document checklist.
+        $response->assertSee('for="document-checklist-0"', false);
+        $response->assertSee('for="document-checklist-1"', false);
+        $response->assertSee('name="documents[0]"', false);
+        $response->assertSee('name="documents[1]"', false);
+        $response->assertSee('Aadhaar Card (Front & Back)');
+        $response->assertSee('Passport Size Photo');
     }
 
     #[Test]
@@ -173,5 +183,46 @@ class PublicServiceCatalogTest extends TestCase
     {
         $response = $this->get('/services/nonexistent-service');
         $response->assertNotFound();
+    }
+
+    #[Test]
+    public function service_catalog_keeps_global_count_and_hides_unverified_market_ranges(): void
+    {
+        $selectedCategory = ServiceCategory::factory()->create(['is_active' => true]);
+        Service::factory()->create([
+            'category_id' => $selectedCategory->id,
+            'price' => 100,
+            'is_active' => true,
+        ]);
+        Service::factory()->create([
+            'price' => 100,
+            'is_active' => true,
+        ]);
+
+        $response = $this->get(route('services.catalog', ['category' => $selectedCategory->slug]));
+
+        $response->assertOk();
+        $response->assertSeeInOrder(['All Services', '(2)'], false);
+        $response->assertDontSee('Market range');
+        $response->assertDontSee('₹80 - ₹130');
+    }
+
+    #[Test]
+    public function category_hub_uses_a_service_grid_and_preserves_the_selected_sort(): void
+    {
+        $category = ServiceCategory::factory()->create(['is_active' => true]);
+        Service::factory()->create([
+            'category_id' => $category->id,
+            'is_active' => true,
+        ]);
+
+        $response = $this->get(route('services.category-hub', [
+            'category' => $category,
+            'sort' => 'price_asc',
+        ]));
+
+        $response->assertOk();
+        $response->assertSee('class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3"', false);
+        $response->assertSee('value="price_asc" selected', false);
     }
 }

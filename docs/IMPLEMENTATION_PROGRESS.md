@@ -139,11 +139,11 @@ refund screens in a browser. Command: `npx playwright test --config playwright.e
 
 ### Known remaining work
 
-- 6 stale public-facing Playwright specs fail on selector drift with the
-  current catalog/homepage UI (auth.spec, homepage.spec, navigation.spec,
-  public-booking.spec x3 — e.g. 'View service details' link no longer exists).
-  The lifecycle spec and PHP suite are green; these need a UI-grounded rewrite.
 - laravel/octane has open security advisories (composer audit) — upgrade pending.
+- The public-facing Playwright specs were rewritten against the current
+  catalogue/homepage UI and are green again (21 passed) on the disposable QA
+  runtime, together with the Apply Now journey and the full Digital Cafe
+  lifecycle.
 
 ### Docker setup completed (2026-12-15, later)
 
@@ -234,3 +234,20 @@ refund screens in a browser. Command: `npx playwright test --config playwright.e
 - `AdminWorkspaceTest::progress_requires_an_approved_request_and_syncs_assignments`
   now creates a booking with a customer email, because starting the work
   notifies the customer.
+
+### Verification
+
+- `tests/Feature/ServiceApplyFlowTest.php` — 15 tests / 86 assertions, green.
+- `e2e-tests/apply-now-flow.spec.ts` — green on the disposable QA runtime.
+- `e2e-tests/digital-cafe-lifecycle.spec.ts` — green.
+- `e2e-tests/{auth,homepage,navigation,public-booking}.spec.ts` — 21 passed.
+- Commits: `9959768` (feature), `a59e799` (E2E harness), `f48c84d`
+  (quotation pricing consistency).
+
+### Not yet pushed
+
+`git push origin main` is refused: the authenticated GitHub account
+(`technicalanalystanurag-netizen`) has read-only access to
+`chitko84/servicehub` (`permissions.push = false`). The work is committed
+locally on `main` and needs either write access to the upstream repository or
+a push to a fork under an account that has it.

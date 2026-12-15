@@ -44,7 +44,9 @@ function isRunnerAlive(): boolean {
  * Reports whether the disposable QA server still answers for this run.
  *
  * The run token is checked as well, so a foreign process on the same port is
- * never mistaken for the server this run started.
+ * never mistaken for the server this run started. The runner stops the server
+ * and only then removes the disposable database, because deleting the SQLite
+ * file while the server still holds it open fails on Windows.
  */
 async function isQaServerStillRunning(): Promise<boolean> {
   const baseUrl = process.env.E2E_BASE_URL?.trim() ?? '';

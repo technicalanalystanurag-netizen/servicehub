@@ -51,6 +51,9 @@ class PaymentControllerWebhookTest extends TestCase
     public function webhook_payment_success_sets_booking_paid_once(): void
     {
         $booking = Booking::factory()->create([
+            // Guest bookings skip auto-quotation, which would otherwise replace
+            // the amount under test with the generated quotation total.
+            'user_id' => null,
             'status' => 'pending',
             'payment_status' => 'pending_review',
             'cashfree_order_id' => 'cf_order_123',
@@ -102,6 +105,8 @@ class PaymentControllerWebhookTest extends TestCase
     public function webhook_payment_success_is_idempotent(): void
     {
         $booking = Booking::factory()->create([
+            // Keep webhook tests independent of auto-generated quotations.
+            'user_id' => null,
             'status' => 'pending',
             'payment_status' => 'paid',
             'paid_at' => now(),
@@ -132,6 +137,8 @@ class PaymentControllerWebhookTest extends TestCase
     public function webhook_payment_success_amount_mismatch_is_rejected(): void
     {
         $booking = Booking::factory()->create([
+            // Keep webhook tests independent of auto-generated quotations.
+            'user_id' => null,
             'status' => 'pending',
             'payment_status' => 'pending_review',
             'cashfree_order_id' => 'cf_order_mismatch',
@@ -247,6 +254,8 @@ class PaymentControllerWebhookTest extends TestCase
     public function webhook_payment_failed_sets_failed_without_touching_status(): void
     {
         $booking = Booking::factory()->create([
+            // Keep webhook tests independent of auto-generated quotations.
+            'user_id' => null,
             'status' => 'pending',
             'payment_status' => 'pending_review',
             'cashfree_order_id' => 'cf_order_fail',
@@ -332,6 +341,8 @@ class PaymentControllerWebhookTest extends TestCase
     public function webhook_order_expired_sets_expired_without_touching_status(): void
     {
         $booking = Booking::factory()->create([
+            // Keep webhook tests independent of auto-generated quotations.
+            'user_id' => null,
             'status' => 'pending',
             'payment_status' => 'pending_review',
             'cashfree_order_id' => 'cf_order_expire',
